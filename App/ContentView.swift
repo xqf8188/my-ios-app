@@ -3,18 +3,16 @@ import Network
 import WebKit
 import UIKit
 
-// edgeIP-forge iOS 版
-// 模块一：CF 多地区优选（手机近似测速 + 脚本命令生成）
-// 模块二：中转 / 自建反代部署命令生成
-// 网页版：打开 https://edge.weibreeze.com 完整生成器
+// edgeIP-forge iOS 版（只做模块一：CF 多地区优选）
+// 运营商标签 / 勾选地区 / 测速端口多选 / 每地区保留行数
+// 手机原生测速：抽样 CF 官方 IP × 选中端口测 TCP 延迟，
+// 再对最快的一批直连 IP 请求 /cdn-cgi/trace 查落点机房（colo），按地区分组排名。
 
 struct ContentView: View {
     var body: some View {
         TabView {
             SpeedTestView()
                 .tabItem { Label("优选测速", systemImage: "bolt.horizontal.circle") }
-            RelayView()
-                .tabItem { Label("中转部署", systemImage: "arrow.left.arrow.right.circle") }
             WebPageView(urlString: "https://edge.weibreeze.com")
                 .ignoresSafeArea(edges: .bottom)
                 .tabItem { Label("网页版", systemImage: "safari") }
@@ -24,31 +22,80 @@ struct ContentView: View {
     }
 }
 
-// MARK: - 模块一：优选测速
+// MARK: - 地区与端口定义（与 cf-best.py 一致）
+
+struct Region: Identifiable {
+    let key: String
+    let name: String
+    let colos: [String]
+    var id: String { key }
+}
+
+let allRegions: [Region] = [
+    Region(key: "jp", name: "日本", colos: ["NRT", "KIX"]),
+    Region(key: "kr", name: "韩国", colos: ["ICN"]),
+    Region(key: "hk", name: "香港", colos: ["HKG"]),
+    Region(key: "tw", name: "台湾", colos: ["TPE"]),
+    Region(key: "sg", name: "新加坡", colos: ["SIN"]),
+    Region(key: "nl", name: "荷兰", colos: ["AMS"]),
+    Region(key: "de", name: "德国", colos: ["FRA"]),
+    Region(key: "us", name: "美国", colos: ["LAX", "SJC", "SEA", "ORD", "DFW", "IAD", "ATL", "MIA", "EWR", "SFO", "PDX", "PHX", "DEN", "IAH", "BOS", "CLT"])
+]
+
+let allPorts = [443, 2053, 2083, 2087, 2096, 8443]
+
+func regionKey(forColo colo: String) -> String {
+    for region in allRegions where region.colos.contains(colo) {
+        return region.key
+    }
+    return "other"
+}
 
 struct SpeedResult: Identifiable {
     let id = UUID()
     let ip: String
     let port: Int
     let ms: Double
+    var colo: String = ""
+    var region: String = "other"
 }
+
+// MARK: - 优选测速
 
 struct SpeedTestView: View {
     @State private var domain = ""
     @State private var isp = "电信"
-    @State private var sampleCount = 200
-    @State private var showCount = 20
+    @State private var selectedRegions: Set<String> = Set(allRegions.map { $0.key })
+    @State private var selectedPorts: Set<Int> = Set(allPorts)
+    @State private var keepPerRegion = 3
+    @State private var sampleCount = 120
+    @State private var phoneMode = true
     @State private var running = false
     @State private var progress = ""
-    @State private var results: [SpeedResult] = []
+    @State private var grouped: [(region: Region, items: [SpeedResult])] = []
+    @State private var otherCount = 0
     @State private var copied = false
 
     let isps = ["电信", "联通", "移动", "其它"]
 
+    var sortedPorts: [Int] { allPorts.filter { selectedPorts.contains($0) } }
+    var sortedRegionKeys: [String] { allRegions.map { $0.key }.filter { selectedRegions.contains($0) } }
+
     var scriptCommand: String {
         let d = domain.trimmingCharacters(in: .whitespaces)
-        var cmd = "curl -fsSL https://edge.weibreeze.com/cf-best.py -o cf-best.py && python3 cf-best.py --domain '\(d.isEmpty ? "tunnel.example.com" : d)'"
-        if isp != "电信" { cmd += " --isp \(isp)" }
+        var cmd = "curl -fsSL https://edge.weibreeze.com/cf-best.py -o cf-best.py && python3 cf-best.py --domain '\(d.isEmpty ? "tunnel.example.com" : d)' --isp \(isp)"
+        if sortedRegionKeys.count != allRegions.count {
+            cmd += " --regions \(sortedRegionKeys.joined(separator: ","))"
+        }
+        if keepPerRegion != 3 {
+            cmd += " --keep \(keepPerRegion)"
+        }
+        if sortedPorts.count != allPorts.count {
+            cmd += " --ports \(sortedPorts.map(String.init).joined(separator: ","))"
+        }
+        if phoneMode {
+            cmd += " --phone"
+        }
         return cmd
     }
 
@@ -60,40 +107,88 @@ struct SpeedTestView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
-                    Picker("运营商标签", selection: $isp) {
-                        ForEach(isps, id: \.self) { Text($0) }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("运营商标签")
+                        Picker("运营商标签", selection: $isp) {
+                            ForEach(isps, id: \.self) { Text($0) }
+                        }
+                        .pickerStyle(.segmented)
                     }
-                    Stepper("抽样个数：\(sampleCount)", value: $sampleCount, in: 50...600, step: 50)
-                    Stepper("显示前几个：\(showCount)", value: $showCount, in: 5...50, step: 5)
+                    Stepper("每地区保留行数：\(keepPerRegion)", value: $keepPerRegion, in: 1...10)
+                    Stepper("抽样 IP 个数：\(sampleCount)", value: $sampleCount, in: 40...400, step: 20)
                 }
-                Section("手机一键测速（近似版）") {
-                    Text("先关掉 Surge 等代理再测。近似耗时，分不了地区；要准结果用下面脚本版。测速时别切后台、别锁屏。")
+
+                Section("勾选地区（可多选）") {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                        ForEach(allRegions) { region in
+                            chip(title: region.name, selected: selectedRegions.contains(region.key)) {
+                                toggle(region.key, in: &selectedRegions)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                Section("测速端口（可多选）") {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                        ForEach(allPorts, id: \.self) { port in
+                            chip(title: String(port), selected: selectedPorts.contains(port)) {
+                                toggle(port, in: &selectedPorts)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                    Text("共 \(sampleCount) 个 IP × \(selectedPorts.count) 个端口 = \(sampleCount * selectedPorts.count) 个组合。不同端口在运营商处封锁/限速程度可能不同，节点端口填测出的那个，SNI 不变。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("手机一键测速") {
+                    Text("先关掉 Surge 等代理再测，晚高峰测最准。测完按落点地区分组排名，地址换成优选 IP、端口换成测出的端口，SNI / Host 保持隧道域名。测速时别切后台、别锁屏。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Button(running ? "测速中…" : "开始测速") {
                         Task { await runTest() }
                     }
-                    .disabled(running)
+                    .disabled(running || selectedRegions.isEmpty || selectedPorts.isEmpty)
+                    if selectedRegions.isEmpty || selectedPorts.isEmpty {
+                        Text("至少勾选一个地区和一个端口。")
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
                     if !progress.isEmpty {
                         Text(progress).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
-                if !results.isEmpty {
-                    Section("结果（按延迟排名，地址换成优选 IP，SNI / Host 保持隧道域名）") {
-                        ForEach(results) { r in
+
+                ForEach(grouped, id: \.region.key) { group in
+                    Section("\(group.region.name)（\(isp)）") {
+                        ForEach(group.items) { r in
                             HStack {
                                 Text("\(r.ip):\(r.port)").font(.system(.body, design: .monospaced))
                                 Spacer()
+                                Text(r.colo).foregroundStyle(.secondary)
                                 Text("\(Int(r.ms)) ms").foregroundStyle(.secondary)
                             }
                         }
+                    }
+                }
+                if !grouped.isEmpty {
+                    Section {
+                        if otherCount > 0 {
+                            Text("另有 \(otherCount) 个结果落在未勾选地区或未识别，已隐藏。某地区无落点属正常。")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                         Button(copied ? "已复制" : "复制全部结果") {
-                            UIPasteboard.general.string = results.map { "\($0.ip):\($0.port)" }.joined(separator: "\n")
+                            UIPasteboard.general.string = copyText()
                             copied = true
                         }
                     }
                 }
+
                 Section("脚本版（完整版，电脑或 a-Shell mini 运行）") {
+                    Toggle("手机脚本模式（--phone）", isOn: $phoneMode)
                     Text(scriptCommand)
                         .font(.system(.footnote, design: .monospaced))
                         .textSelection(.enabled)
@@ -106,22 +201,67 @@ struct SpeedTestView: View {
         }
     }
 
+    func chip(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: selected ? "checkmark.square.fill" : "square")
+                Text(title)
+            }
+            .font(.subheadline)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .background(selected ? Color.accentColor.opacity(0.15) : Color.secondary.opacity(0.08))
+            .foregroundStyle(selected ? Color.accentColor : Color.primary)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+    }
+
+    func toggle<T: Hashable>(_ value: T, in set: inout Set<T>) {
+        if set.contains(value) {
+            set.remove(value)
+        } else {
+            set.insert(value)
+        }
+    }
+
+    func copyText() -> String {
+        var lines = ["edgeIP-forge 优选结果（\(isp)）"]
+        for group in grouped {
+            lines.append("")
+            lines.append("[\(group.region.name)]")
+            for r in group.items {
+                lines.append("\(r.ip):\(r.port)")
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+
     func runTest() async {
         running = true
         copied = false
-        results = []
+        grouped = []
+        otherCount = 0
         let ips = CFRanges.sample(count: sampleCount)
+        let ports = sortedPorts
+        var combos: [(String, Int)] = []
+        for ip in ips {
+            for port in ports {
+                combos.append((ip, port))
+            }
+        }
+        combos.shuffle()
         var found: [SpeedResult] = []
         var done = 0
-        let batchSize = 20
+        let batchSize = 24
         var index = 0
-        while index < ips.count {
-            let batch = Array(ips[index..<min(index + batchSize, ips.count)])
+        while index < combos.count {
+            let batch = Array(combos[index..<min(index + batchSize, combos.count)])
             let batchResults = await withTaskGroup(of: SpeedResult?.self) { group in
-                for ip in batch {
+                for (ip, port) in batch {
                     group.addTask {
-                        if let ms = await TCPProbe.measure(ip: ip, port: 443) {
-                            return SpeedResult(ip: ip, port: 443, ms: ms)
+                        if let ms = await TCPProbe.measure(ip: ip, port: UInt16(port)) {
+                            return SpeedResult(ip: ip, port: port, ms: ms)
                         }
                         return nil
                     }
@@ -134,17 +274,69 @@ struct SpeedTestView: View {
             }
             found.append(contentsOf: batchResults)
             done += batch.count
-            progress = "已测 \(done)/\(ips.count)，连通 \(found.count) 个"
+            progress = "延迟初筛 \(done)/\(combos.count)，连通 \(found.count) 个"
             index += batchSize
         }
-        results = Array(found.sorted { $0.ms < $1.ms }.prefix(showCount))
-        progress = results.isEmpty ? "没有连通的结果，确认已关代理后重试" : "完成，连通 \(found.count) 个，显示最快 \(results.count) 个"
+        if found.isEmpty {
+            progress = "全部连接失败，确认已关代理、网络能直连外网后重试"
+            running = false
+            return
+        }
+        // 取延迟最低的一批查落点地区
+        let candidates = Array(found.sorted { $0.ms < $1.ms }.prefix(80))
+        progress = "初筛通过 \(found.count) 个，正在查最快 \(candidates.count) 个的落点地区…"
+        let host = domain.trimmingCharacters(in: .whitespaces)
+        var traced: [SpeedResult] = []
+        var tIndex = 0
+        let tBatch = 10
+        while tIndex < candidates.count {
+            let batch = Array(candidates[tIndex..<min(tIndex + tBatch, candidates.count)])
+            let batchResults = await withTaskGroup(of: SpeedResult.self) { group in
+                for item in batch {
+                    group.addTask {
+                        var r = item
+                        var colo = await TraceProbe.colo(ip: item.ip, port: UInt16(item.port), host: host.isEmpty ? "www.cloudflare.com" : host)
+                        if colo == nil && !host.isEmpty {
+                            colo = await TraceProbe.colo(ip: item.ip, port: UInt16(item.port), host: "www.cloudflare.com")
+                        }
+                        if let colo {
+                            r.colo = colo
+                            r.region = regionKey(forColo: colo)
+                        }
+                        return r
+                    }
+                }
+                var out: [SpeedResult] = []
+                for await r in group { out.append(r) }
+                return out
+            }
+            traced.append(contentsOf: batchResults)
+            tIndex += tBatch
+            progress = "查落点 \(min(tIndex, candidates.count))/\(candidates.count)"
+        }
+        var groups: [(region: Region, items: [SpeedResult])] = []
+        var hidden = 0
+        for region in allRegions where selectedRegions.contains(region.key) {
+            let items = traced
+                .filter { $0.region == region.key }
+                .sorted { $0.ms < $1.ms }
+            if !items.isEmpty {
+                groups.append((region: region, items: Array(items.prefix(keepPerRegion))))
+            }
+        }
+        hidden = traced.filter { !selectedRegions.contains($0.region) }.count
+        grouped = groups
+        otherCount = hidden
+        progress = groups.isEmpty
+            ? "没有结果落在勾选地区，换个时间或多勾几个地区再测"
+            : "完成（\(isp)），\(groups.count) 个地区有结果"
         running = false
     }
 }
 
+// MARK: - CF IP 段抽样
+
 enum CFRanges {
-    // Cloudflare 官方 IPv4 段
     static let cidrs: [(String, Int)] = [
         ("173.245.48.0", 20), ("103.21.244.0", 22), ("103.22.200.0", 22),
         ("103.31.4.0", 22), ("141.101.64.0", 18), ("108.162.192.0", 18),
@@ -168,6 +360,8 @@ enum CFRanges {
         return Array(set)
     }
 }
+
+// MARK: - TCP 延迟探测
 
 enum TCPProbe {
     static func measure(ip: String, port: UInt16) async -> Double? {
@@ -204,86 +398,76 @@ enum TCPProbe {
     }
 }
 
-// MARK: - 模块二：中转 / 自建反代
+// MARK: - /cdn-cgi/trace 查落点
 
-struct RelayView: View {
-    @State private var mode = "reverse"
-    @State private var listenPort = "443"
-    @State private var target = ""
-    @State private var targetPort = "443"
-    @State private var proto = "both"
-
-    var deployCommand: String {
-        var cmd = "curl -fsSL https://edge.weibreeze.com/relay.sh -o relay.sh && EF_MODE=\(mode) EF_LISTEN=\(listenPort) EF_TARGET=\(target.isEmpty ? "104.16.0.1" : target) EF_TARGET_PORT=\(targetPort)"
-        if mode == "relay" { cmd += " EF_PROTOCOL=\(proto)" }
-        cmd += " sh relay.sh"
-        return cmd
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("模式") {
-                    Picker("模式", selection: $mode) {
-                        Text("自建反代（入口机 → Cloudflare）").tag("reverse")
-                        Text("中转（入口机 → 现有节点）").tag("relay")
+enum TraceProbe {
+    static func colo(ip: String, port: UInt16, host: String) async -> String? {
+        await withCheckedContinuation { continuation in
+            let tls = NWProtocolTLS.Options()
+            sec_protocol_options_set_tls_server_name(tls.securityProtocolOptions, host)
+            let parameters = NWParameters(tls: tls, tcp: NWProtocolTCP.Options())
+            let connection = NWConnection(host: NWEndpoint.Host(ip),
+                                          port: NWEndpoint.Port(rawValue: port)!,
+                                          using: parameters)
+            let lock = NSLock()
+            var finished = false
+            var buffer = Data()
+            func finish(_ value: String?) {
+                lock.lock()
+                if finished { lock.unlock(); return }
+                finished = true
+                lock.unlock()
+                connection.cancel()
+                continuation.resume(returning: value)
+            }
+            func parse(_ data: Data) -> String? {
+                guard let text = String(data: data, encoding: .utf8) else { return nil }
+                for line in text.split(separator: "\n") {
+                    let trimmed = line.trimmingCharacters(in: .whitespaces)
+                    if trimmed.hasPrefix("colo=") {
+                        let code = String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+                        if code.count == 3 { return code }
                     }
-                    .pickerStyle(.inline)
                 }
-                Section("参数") {
-                    HStack {
-                        Text("监听端口")
-                        Spacer()
-                        TextField("443", text: $listenPort)
-                            .keyboardType(.numberPad)
-                            .multilineTextAlignment(.trailing)
-                    }
-                    HStack {
-                        Text(mode == "reverse" ? "目标优选 IP" : "目标节点地址")
-                        Spacer()
-                        TextField(mode == "reverse" ? "104.16.0.1" : "203.0.113.10", text: $target)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .multilineTextAlignment(.trailing)
-                    }
-                    HStack {
-                        Text("目标端口")
-                        Spacer()
-                        TextField("443", text: $targetPort)
-                            .keyboardType(.numberPad)
-                            .multilineTextAlignment(.trailing)
-                    }
-                    if mode == "relay" {
-                        Picker("协议", selection: $proto) {
-                            Text("TCP + UDP 双开").tag("both")
-                            Text("只 TCP").tag("tcp")
-                            Text("只 UDP").tag("udp")
+                return nil
+            }
+            func receive() {
+                connection.receive(minimumIncompleteLength: 1, maximumLength: 16384) { data, _, isComplete, error in
+                    if let data, !data.isEmpty {
+                        buffer.append(data)
+                        if let code = parse(buffer) {
+                            finish(code)
+                            return
                         }
                     }
-                    Text("NAT 机监听端口用商家映射端口；防火墙放行监听端口。SSH 密码不进命令，运行时当场输入。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                Section("部署命令（在入口机上运行）") {
-                    Text(deployCommand)
-                        .font(.system(.footnote, design: .monospaced))
-                        .textSelection(.enabled)
-                    Button("复制部署命令") {
-                        UIPasteboard.general.string = deployCommand
+                    if isComplete || error != nil {
+                        finish(parse(buffer))
+                        return
                     }
-                }
-                Section("卸载") {
-                    Text("edgeIP-forge uninstall")
-                        .font(.system(.footnote, design: .monospaced))
-                    Button("复制卸载命令") {
-                        UIPasteboard.general.string = "edgeIP-forge uninstall"
-                    }
-                    Text("只删本项目装的服务和文件。支持 Debian / Ubuntu / Alpine、amd64 / arm64。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    receive()
                 }
             }
-            .navigationTitle("中转 / 自建反代")
+            connection.stateUpdateHandler = { state in
+                switch state {
+                case .ready:
+                    let request = "GET /cdn-cgi/trace HTTP/1.1\r\nHost: \(host)\r\nUser-Agent: edgeIP-forge-ios\r\nAccept: */*\r\nConnection: close\r\n\r\n"
+                    connection.send(content: Data(request.utf8), completion: .contentProcessed { error in
+                        if error != nil {
+                            finish(nil)
+                        } else {
+                            receive()
+                        }
+                    })
+                case .failed, .cancelled:
+                    finish(nil)
+                default:
+                    break
+                }
+            }
+            connection.start(queue: .global(qos: .userInitiated))
+            DispatchQueue.global().asyncAfter(deadline: .now() + 5) {
+                finish(parse(buffer))
+            }
         }
     }
 }
@@ -322,7 +506,7 @@ struct NotesView: View {
                     Link("GitHub 仓库 XWF8188/edgeIP-forge", destination: URL(string: "https://github.com/XWF8188/edgeIP-forge")!)
                 }
                 Section("关于") {
-                    Text("edgeIP-forge：CF 多地区优选 + 中转 / 自建反代。手机测速为近似版，分不了地区；完整版用脚本。")
+                    Text("edgeIP-forge：CF 多地区优选。手机测速按落点机房分组；完整版（含下载测速）用脚本。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
