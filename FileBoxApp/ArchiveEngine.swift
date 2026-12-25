@@ -272,7 +272,7 @@ extension ArchiveEngine {
             try dst.withUnsafeMutableBufferPointer { dstBuf in
                 var stream = compression_stream(dst_ptr: dstBuf.baseAddress!, dst_size: chunk,
                                                 src_ptr: srcRaw.baseAddress!.assumingMemoryBound(to: UInt8.self),
-                                                src_size: data.count)
+                                                src_size: data.count, state: nil)
                 guard compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, algo) == COMPRESSION_STATUS_OK else {
                     throw NSError(domain: "Archive", code: 1, userInfo: [NSLocalizedDescriptionKey: "解压初始化失败"])
                 }
