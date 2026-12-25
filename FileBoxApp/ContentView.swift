@@ -76,6 +76,7 @@ struct ContentView: View {
             MoreView()
                 .tabItem { Label("更多", systemImage: "ellipsis") }
         }
+        .tint(.blue)
     }
 }
 
@@ -223,6 +224,8 @@ struct FolderView: View {
             }
             .onDelete(perform: deleteEntries)
         }
+        .scrollContentBackground(.hidden)
+        .liquidGlassBackground()
         .navigationTitle(title)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -344,6 +347,17 @@ struct FolderView: View {
             Button { passwordTarget = entry } label: { Label("输入密码解压", systemImage: "lock.open") }
         }
         Button { Task { await zip(entry) } } label: { Label("压缩为 zip", systemImage: "archivebox") }
+        if AssetExtractor.canExtract(entry.url) {
+            Button { Task { await extractAssets(entry) } } label: { Label("提取内嵌素材/帧", systemImage: "photo.stack") }
+        }
+        let formats = FileConverter.formats(for: entry.url)
+        if !formats.isEmpty {
+            Menu {
+                ForEach(formats, id: \.self) { format in
+                    Button(format) { Task { await convert(entry, format: format) } }
+                }
+            } label: { Label("转换格式", systemImage: "arrow.triangle.2.circlepath") }
+        }
         Button { infoURL = entry.url } label: { Label("文件信息", systemImage: "info.circle") }
         if ["jpg", "jpeg", "png", "gif", "heic", "mp4", "mov"].contains(entry.url.pathExtension.lowercased()) {
             Button {
@@ -479,6 +493,25 @@ struct FolderView: View {
         reload()
         message = result.0 > 0 ? "\(result.1)，在「\(dest.lastPathComponent)」文件夹里" : result.1
     }
+
+    func extractAssets(_ entry: FileEntry) async {
+        busy = true
+        defer { busy = false }
+        let dest = FileStore.uniqueURL(in: dir, name: ArchiveEngine.stripExt(entry.name) + " 素材")
+        let result = await Task.detached(priority: .userInitiated) {
+            AssetExtractor.extractAssets(entry.url, to: dest)
+        }.value
+        reload()
+        message = result.0 > 0 ? "\(result.1)，在「\(dest.lastPathComponent)」文件夹里" : result.1
+    }
+
+    func convert(_ entry: FileEntry, format: String) async {
+        busy = true
+        defer { busy = false }
+        let result = await FileConverter.convert(entry.url, to: format, in: dir)
+        reload()
+        message = result.1
+    }
 }
 
 extension URL: @retroactive Identifiable {
@@ -490,7 +523,13 @@ struct PreviewSheet: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
-            PreviewView(url: url)
+            Group {
+                if RichPreviewView.supports(url) {
+                    RichPreviewView(url: url)
+                } else {
+                    PreviewView(url: url)
+                }
+            }
                 .ignoresSafeArea(edges: .bottom)
                 .navigationTitle(url.lastPathComponent)
                 .navigationBarTitleDisplayMode(.inline)

@@ -100,6 +100,8 @@ struct GuideView: View {
                         }
                     }
                     .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .liquidGlassBackground()
                     .searchable(text: $searchText, prompt: "搜索文件名")
                     .overlay {
                         if !searchText.isEmpty {
@@ -118,6 +120,8 @@ struct GuideView: View {
                         }
                     }
                     .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .liquidGlassBackground()
                 } else {
                     ContentUnavailableView("暂无自定义分组",
                                            systemImage: "folder.badge.plus",
@@ -145,7 +149,9 @@ struct GuideView: View {
             }
         }
         .listStyle(.plain)
-        .background(Color(.systemBackground))
+        .scrollContentBackground(.hidden)
+        .liquidGlassBackground()
+        .liquidGlassBackground()
     }
 
     func categoryRow(icon: String, name: String, count: Int) -> some View {
@@ -207,6 +213,17 @@ struct CategoryListView: View {
                         Button { passwordURL = url } label: { Label("输入密码解压", systemImage: "lock.open") }
                     }
                     Button { Task { await compress(url) } } label: { Label("压缩为 zip", systemImage: "archivebox") }
+                    if AssetExtractor.canExtract(url) {
+                        Button { Task { await extractAssets(url) } } label: { Label("提取内嵌素材/帧", systemImage: "photo.stack") }
+                    }
+                    let formats = FileConverter.formats(for: url)
+                    if !formats.isEmpty {
+                        Menu {
+                            ForEach(formats, id: \.self) { format in
+                                Button(format) { Task { await convert(url, format: format) } }
+                            }
+                        } label: { Label("转换格式", systemImage: "arrow.triangle.2.circlepath") }
+                    }
                     Button(role: .destructive) {
                         try? FileManager.default.removeItem(at: url)
                         files = Categories.files(for: category)
@@ -215,6 +232,8 @@ struct CategoryListView: View {
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .liquidGlassBackground()
         .navigationTitle(category.name)
         .sheet(item: $previewURL) { url in PreviewSheet(url: url) }
         .sheet(item: $shareURL) { url in ShareSheet(url: url) }
@@ -263,6 +282,26 @@ struct CategoryListView: View {
         }.value
         files = Categories.files(for: category)
         message = ok ? "已压缩为 \(dest.lastPathComponent)" : "压缩失败"
+    }
+
+    func extractAssets(_ url: URL) async {
+        busy = true
+        defer { busy = false }
+        let dest = FileStore.uniqueURL(in: url.deletingLastPathComponent(),
+                                       name: ArchiveEngine.stripExt(url.lastPathComponent) + " 素材")
+        let result = await Task.detached(priority: .userInitiated) {
+            AssetExtractor.extractAssets(url, to: dest)
+        }.value
+        files = Categories.files(for: category)
+        message = result.0 > 0 ? "\(result.1)，在「\(dest.lastPathComponent)」文件夹里" : result.1
+    }
+
+    func convert(_ url: URL, format: String) async {
+        busy = true
+        defer { busy = false }
+        let result = await FileConverter.convert(url, to: format, in: url.deletingLastPathComponent())
+        files = Categories.files(for: category)
+        message = result.1
     }
 }
 
@@ -454,6 +493,8 @@ struct DownloadView: View {
                 }
             }
             .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .liquidGlassBackground()
             .navigationTitle("下载")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
