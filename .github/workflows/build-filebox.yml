@@ -1,0 +1,52 @@
+name: Build FileBox IPA (unsigned)
+
+"on":
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'FileBoxApp/**'
+      - 'project.yml'
+      - '.github/workflows/build-filebox.yml'
+
+jobs:
+  build:
+    name: Build FileBox unsigned IPA
+    runs-on: macos-26
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Show Xcode version
+        run: xcodebuild -version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Build FileBox (no code signing)
+        run: |
+          xcodebuild \
+            -project MyApp.xcodeproj \
+            -scheme FileBox \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+      - name: Package unsigned IPA
+        run: |
+          APP_PATH=$(find build/DerivedData/Build/Products -name 'FileBox.app' -type d | head -n 1)
+          echo "App: $APP_PATH"
+          test -n "$APP_PATH"
+          rm -rf Payload FileBox-unsigned.ipa
+          mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r FileBox-unsigned.ipa Payload
+          ls -lh FileBox-unsigned.ipa
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FileBox-unsigned-ipa
+          path: FileBox-unsigned.ipa
+          if-no-files-found: error
