@@ -68,13 +68,11 @@ enum FileStore {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     }
     static func list(_ dir: URL) -> [FileEntry] {
+        _ = dir.startAccessingSecurityScopedResource()
         let urls = (try? FileManager.default.contentsOfDirectory(
             at: dir, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey],
-            options: [.skipsHiddenFiles])) ?? []
-        return urls.map { FileEntry(url: $0) }.sorted {
-            if $0.isDirectory != $1.isDirectory { return $0.isDirectory }
-            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
-        }
+            options: FileViewSettings.showHidden ? [] : [.skipsHiddenFiles])) ?? []
+        return FileViewSettings.sorted(urls.map { FileEntry(url: $0) })
     }
     static func uniqueURL(in dir: URL, name: String) -> URL {
         var candidate = dir.appendingPathComponent(name)
@@ -241,9 +239,60 @@ struct FolderView: View {
     }
 
     var fileList: some View {
+        Group {
+            if FileViewSettings.gridMode {
+                gridList
+            } else {
+                listList
+            }
+        }
+    }
+
+    var gridList: some View {
+        ScrollView {
+            if entries.isEmpty {
+                Text("这里是空的。回首页点编辑导入文件，或用 Wi-Fi 传输从电脑传进来。")
+                    .foregroundStyle(.secondary)
+                    .padding()
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 12)], spacing: 12) {
+                ForEach(filteredEntries) { entry in
+                    if entry.isDirectory {
+                        NavigationLink {
+                            FolderView(dir: entry.url, title: entry.name)
+                        } label: {
+                            FileGridCell(entry: entry)
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu { menu(entry) }
+                    } else {
+                        Button { previewURL = entry.url } label: {
+                            FileGridCell(entry: entry)
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu { menu(entry) }
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+        }
+        .liquidGlassBackground()
+        .navigationTitle(title)
+        .toolbar {
+            if FileClipboard.url != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { pasteFile() } label: {
+                        Label("粘贴到这里", systemImage: "doc.on.clipboard")
+                    }
+                }
+            }
+        }
+    }
+
+    var listList: some View {
         List {
             if entries.isEmpty {
-                Text("这里是空的。点右上角 + 导入文件，或用 Wi-Fi 传输从电脑传进来。")
+                Text("这里是空的。回首页点编辑导入文件，或用 Wi-Fi 传输从电脑传进来。")
                     .foregroundStyle(.secondary)
             }
             ForEach(filteredEntries) { entry in
@@ -455,15 +504,7 @@ struct FolderView: View {
     }
 
     func reload() {
-        var list = FileStore.list(dir)
-        if !sortByName {
-            list.sort { a, b in
-                let da = (try? a.url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                let db = (try? b.url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                return da > db
-            }
-        }
-        entries = list
+        entries = FileStore.list(dir)
     }
 
     func download() async {

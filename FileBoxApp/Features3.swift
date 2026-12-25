@@ -60,9 +60,10 @@ enum Categories {
             }
         case "下载":
             let dir = FileStore.documents.appendingPathComponent("下载")
-            return files.filter { $0.path.hasPrefix(dir.path) }
+            return FileViewSettings.sortedURLs(files.filter { $0.path.hasPrefix(dir.path) })
         default:
-            return files.filter { category.extensions.contains($0.pathExtension.lowercased()) }
+            return FileViewSettings.sortedURLs(
+                files.filter { category.extensions.contains($0.pathExtension.lowercased()) })
         }
     }
 }
@@ -72,6 +73,8 @@ struct GuideView: View {
     @State private var searchText = ""
     @State private var counts: [String: Int] = [:]
     @State private var showImporter = false
+    @State private var importIsFolder = false
+    @State private var mounted: [MountedFolder] = []
     @State private var showPhotoPicker = false
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showNewFolder = false
@@ -118,9 +121,13 @@ struct GuideView: View {
             .background { ShuGuideBackground() }
             .navigationBarHidden(true)
             .fileImporter(isPresented: $showImporter,
-                          allowedContentTypes: [.item],
-                          allowsMultipleSelection: true) { result in
-                importFiles(result)
+                          allowedContentTypes: importIsFolder ? [.folder] : [.item],
+                          allowsMultipleSelection: !importIsFolder) { result in
+                if importIsFolder {
+                    mountFolder(result)
+                } else {
+                    importFiles(result)
+                }
             }
             .photosPicker(isPresented: $showPhotoPicker,
                           selection: $photoItems,
@@ -162,7 +169,7 @@ struct GuideView: View {
             } message: {
                 Text(importMessage ?? "")
             }
-            .onAppear { refreshCounts() }
+            .onAppear { refreshCounts(); mounted = MountedFolders.load() }
         }
     }
 
@@ -180,7 +187,7 @@ struct GuideView: View {
             .pickerStyle(.segmented)
             .glassCard(cornerRadius: 10)
             Menu {
-                Button { showImporter = true } label: {
+                Button { importIsFolder = false; showImporter = true } label: {
                     Label("导入文件", systemImage: "square.and.arrow.down")
                 }
                 Button { showNewFolder = true } label: {
@@ -202,11 +209,9 @@ struct GuideView: View {
                 } label: {
                     Label("合并本文件夹 PDF", systemImage: "doc.on.doc")
                 }
-                Button {
-                    sortByName.toggle()
-                    UserDefaults.standard.set(sortByName, forKey: "sortByName")
-                } label: {
-                    Label(sortByName ? "按时间排序" : "按名称排序", systemImage: "arrow.up.arrow.down")
+                EditMenuExtras {
+                    importIsFolder = true
+                    showImporter = true
                 }
             } label: {
                 Text("编辑")
@@ -281,6 +286,35 @@ struct GuideView: View {
 
     var externalList: some View {
         List {
+            Section("已挂载的系统文件夹") {
+                if mounted.isEmpty {
+                    Text("还没有挂载。点右上角编辑里的挂载系统文件夹，在文件 App 里选一个文件夹。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(mounted) { folder in
+                    if let url = folder.url {
+                        NavigationLink {
+                            FolderView(dir: url, title: folder.name)
+                        } label: {
+                            Label(folder.name, systemImage: "folder.fill")
+                        }
+                    } else {
+                        Label("\(folder.name)（已失效，重新挂载）", systemImage: "folder.badge.questionmark")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .onDelete { offsets in
+                    MountedFolders.remove(at: offsets)
+                    mounted = MountedFolders.load()
+                }
+                Button {
+                    importIsFolder = true
+                    showImporter = true
+                } label: {
+                    Label("挂载系统文件夹", systemImage: "folder.badge.plus")
+                }
+            }
             Section("外部数据") {
                 Label("本机文件", systemImage: "iphone")
                 Label("局域网 Wi-Fi 传输", systemImage: "wifi")
@@ -333,6 +367,22 @@ struct GuideView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+    }
+
+    func mountFolder(_ result: Result<[URL], Error>) {
+        switch result {
+        case .failure(let error):
+            importMessage = "挂载失败：\(error.localizedDescription)"
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            if MountedFolders.add(url) {
+                mounted = MountedFolders.load()
+                segment = 1
+                importMessage = "已挂载「\(url.lastPathComponent)」，在外部数据里打开"
+            } else {
+                importMessage = "挂载失败，这个文件夹拿不到长期访问权限"
+            }
+        }
     }
 
     func downloadToDocuments() async {
@@ -449,6 +499,69 @@ struct CategoryListView: View {
     @State private var busy = false
 
     var body: some View {
+        Group {
+            if FileViewSettings.gridMode {
+                gridBody
+            } else {
+                listBody
+            }
+        }
+    }
+
+    var gridBody: some View {
+        ScrollView {
+            if files.isEmpty {
+                Text("暂无文件").foregroundStyle(.secondary).padding()
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 12)], spacing: 12) {
+                ForEach(files, id: \.path) { url in
+                    Button { previewURL = url } label: {
+                        FileGridCell(entry: FileEntry(url: url))
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button { previewURL = url } label: { Label("预览", systemImage: "eye") }
+                        Button { shareURL = url } label: { Label("分享 / 导出", systemImage: "square.and.arrow.up") }
+                        if ArchiveEngine.isArchive(url) {
+                            Button { Task { await extract(url, password: nil) } } label: { Label("解压到这里", systemImage: "doc.zipper") }
+                            Button { passwordURL = url } label: { Label("输入密码解压", systemImage: "lock.open") }
+                        }
+                        Button(role: .destructive) {
+                            try? FileManager.default.removeItem(at: url)
+                            files = Categories.files(for: category)
+                        } label: { Label("删除", systemImage: "trash") }
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+        }
+        .liquidGlassBackground()
+        .navigationTitle(category.name)
+        .sheet(item: $previewURL) { url in PreviewSheet(url: url) }
+        .sheet(item: $shareURL) { url in ShareSheet(url: url) }
+        .alert("输入解压密码", isPresented: Binding(
+            get: { passwordURL != nil },
+            set: { if !$0 { passwordURL = nil } })) {
+            SecureField("密码（支持中文）", text: $archivePassword)
+            Button("取消", role: .cancel) { passwordURL = nil; archivePassword = "" }
+            Button("解压") {
+                if let url = passwordURL {
+                    let pw = archivePassword
+                    passwordURL = nil; archivePassword = ""
+                    Task { await extract(url, password: pw) }
+                }
+            }
+        }
+        .alert("提示", isPresented: Binding(
+            get: { !message.isEmpty },
+            set: { if !$0 { message = "" } })) {
+            Button("好的", role: .cancel) { message = "" }
+        } message: { Text(message) }
+        .overlay { if busy { ProgressView("处理中…").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)) } }
+        .onAppear { files = Categories.files(for: category) }
+    }
+
+    var listBody: some View {
         List {
             if files.isEmpty {
                 Text("暂无文件").foregroundStyle(.secondary)
