@@ -1,0 +1,711 @@
+import SwiftUI
+import UniformTypeIdentifiers
+import QuickLook
+import Network
+import Compression
+
+// FileBox 文件管家 v1：干净重写的同类文件管理 app
+// 文件浏览 / 导入 / 新建文件夹 / 重命名 / 删除 / 分享 / 预览 /
+// zip 压缩与解压 / 网址下载 / 局域网 Wi-Fi 传输
+
+struct FileEntry: Identifiable, Hashable {
+    let url: URL
+    var id: String { url.path }
+    var name: String { url.lastPathComponent }
+    var isDirectory: Bool {
+        (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+    }
+    var sizeText: String {
+        if isDirectory { return "文件夹" }
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        return ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
+    }
+    var icon: String {
+        if isDirectory { return "folder.fill" }
+        switch url.pathExtension.lowercased() {
+        case "zip", "rar", "7z", "tar", "gz": return "doc.zipper"
+        case "jpg", "jpeg", "png", "gif", "heic", "webp": return "photo"
+        case "mp4", "mov", "mkv": return "film"
+        case "mp3", "m4a", "wav", "flac": return "music.note"
+        case "pdf": return "doc.richtext"
+        case "txt", "md", "log": return "doc.text"
+        case "ipa": return "app.badge"
+        default: return "doc"
+        }
+    }
+}
+
+enum FileStore {
+    static var documents: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    }
+    static func list(_ dir: URL) -> [FileEntry] {
+        let urls = (try? FileManager.default.contentsOfDirectory(
+            at: dir, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey],
+            options: [.skipsHiddenFiles])) ?? []
+        return urls.map { FileEntry(url: $0) }.sorted {
+            if $0.isDirectory != $1.isDirectory { return $0.isDirectory }
+            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+    }
+    static func uniqueURL(in dir: URL, name: String) -> URL {
+        var candidate = dir.appendingPathComponent(name)
+        if !FileManager.default.fileExists(atPath: candidate.path) { return candidate }
+        let ext = candidate.pathExtension
+        let base = ext.isEmpty ? name : String(name.dropLast(ext.count + 1))
+        var i = 1
+        while true {
+            let newName = ext.isEmpty ? "\(base) \(i)" : "\(base) \(i).\(ext)"
+            candidate = dir.appendingPathComponent(newName)
+            if !FileManager.default.fileExists(atPath: candidate.path) { return candidate }
+            i += 1
+        }
+    }
+}
+
+struct ContentView: View {
+    var body: some View {
+        TabView {
+            NavigationStack {
+                FolderView(dir: FileStore.documents, title: "文件管家")
+            }
+            .tabItem { Label("文件", systemImage: "folder") }
+            TransferView()
+                .tabItem { Label("Wi-Fi 传输", systemImage: "wifi") }
+            AboutView()
+                .tabItem { Label("说明", systemImage: "info.circle") }
+        }
+    }
+}
+
+struct FolderView: View {
+    let dir: URL
+    let title: String
+    @State private var entries: [FileEntry] = []
+    @State private var importing = false
+    @State private var showNewFolder = false
+    @State private var newFolderName = ""
+    @State private var showDownload = false
+    @State private var downloadURL = ""
+    @State private var renameTarget: FileEntry?
+    @State private var renameText = ""
+    @State private var previewURL: URL?
+    @State private var shareURL: URL?
+    @State private var message = ""
+    @State private var busy = false
+
+    var body: some View {
+        List {
+            if entries.isEmpty {
+                Text("这里是空的。点右上角 + 导入文件，或用 Wi-Fi 传输从电脑传进来。")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(entries) { entry in
+                if entry.isDirectory {
+                    NavigationLink {
+                        FolderView(dir: entry.url, title: entry.name)
+                    } label: {
+                        row(entry)
+                    }
+                    .contextMenu { menu(entry) }
+                } else {
+                    Button {
+                        previewURL = entry.url
+                    } label: {
+                        row(entry)
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu { menu(entry) }
+                }
+            }
+            .onDelete { offsets in
+                for index in offsets {
+                    try? FileManager.default.removeItem(at: entries[index].url)
+                }
+                reload()
+            }
+        }
+        .navigationTitle(title)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button { importing = true } label: { Label("导入文件", systemImage: "square.and.arrow.down") }
+                    Button { showNewFolder = true } label: { Label("新建文件夹", systemImage: "folder.badge.plus") }
+                    Button { showDownload = true } label: { Label("从网址下载", systemImage: "arrow.down.circle") }
+                } label: {
+                    Image(systemName: "plus.circle.fill").font(.title3)
+                }
+            }
+        }
+        .fileImporter(isPresented: $importing,
+                      allowedContentTypes: [.item],
+                      allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result {
+                for url in urls {
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    let dest = FileStore.uniqueURL(in: dir, name: url.lastPathComponent)
+                    try? FileManager.default.copyItem(at: url, to: dest)
+                    if scoped { url.stopAccessingSecurityScopedResource() }
+                }
+                reload()
+            }
+        }
+        .alert("新建文件夹", isPresented: $showNewFolder) {
+            TextField("文件夹名", text: $newFolderName)
+            Button("取消", role: .cancel) { newFolderName = "" }
+            Button("创建") {
+                let name = newFolderName.trimmingCharacters(in: .whitespaces)
+                if !name.isEmpty {
+                    try? FileManager.default.createDirectory(
+                        at: FileStore.uniqueURL(in: dir, name: name),
+                        withIntermediateDirectories: true)
+                    reload()
+                }
+                newFolderName = ""
+            }
+        }
+        .alert("从网址下载", isPresented: $showDownload) {
+            TextField("https://…", text: $downloadURL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("取消", role: .cancel) { downloadURL = "" }
+            Button("下载") { Task { await download() } }
+        } message: {
+            Text("文件会保存到当前文件夹。")
+        }
+        .alert("重命名", isPresented: Binding(
+            get: { renameTarget != nil },
+            set: { if !$0 { renameTarget = nil } })) {
+            TextField("新名字", text: $renameText)
+            Button("取消", role: .cancel) { renameTarget = nil }
+            Button("确定") {
+                if let target = renameTarget {
+                    let name = renameText.trimmingCharacters(in: .whitespaces)
+                    if !name.isEmpty && name != target.name {
+                        try? FileManager.default.moveItem(
+                            at: target.url,
+                            to: FileStore.uniqueURL(in: dir, name: name))
+                        reload()
+                    }
+                }
+                renameTarget = nil
+            }
+        }
+        .sheet(item: $previewURL) { url in
+            PreviewView(url: url)
+        }
+        .sheet(item: $shareURL) { url in
+            ShareSheet(url: url)
+        }
+        .overlay {
+            if busy {
+                ProgressView("处理中…")
+                    .padding()
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            }
+        }
+        .onAppear { reload() }
+    }
+
+    func row(_ entry: FileEntry) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: entry.icon)
+                .font(.title3)
+                .foregroundStyle(entry.isDirectory ? .blue : .secondary)
+                .frame(width: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.name).lineLimit(1)
+                Text(entry.sizeText).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    func menu(_ entry: FileEntry) -> some View {
+        if !entry.isDirectory {
+            Button { previewURL = entry.url } label: { Label("预览", systemImage: "eye") }
+        }
+        Button { shareURL = entry.url } label: { Label("分享 / 导出", systemImage: "square.and.arrow.up") }
+        if entry.url.pathExtension.lowercased() == "zip" {
+            Button { Task { await unzip(entry) } } label: { Label("解压到这里", systemImage: "doc.zipper") }
+        } else {
+            Button { Task { await zip(entry) } } label: { Label("压缩为 zip", systemImage: "archivebox") }
+        }
+        Button {
+            renameText = entry.name
+            renameTarget = entry
+        } label: { Label("重命名", systemImage: "pencil") }
+        Button(role: .destructive) {
+            try? FileManager.default.removeItem(at: entry.url)
+            reload()
+        } label: { Label("删除", systemImage: "trash") }
+    }
+
+    func reload() { entries = FileStore.list(dir) }
+
+    func download() async {
+        let text = downloadURL.trimmingCharacters(in: .whitespaces)
+        downloadURL = ""
+        guard let url = URL(string: text), url.scheme?.hasPrefix("http") == true else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let (temp, response) = try await URLSession.shared.download(from: url)
+            var name = response.suggestedFilename ?? url.lastPathComponent
+            if name.isEmpty { name = "download" }
+            let dest = FileStore.uniqueURL(in: dir, name: name)
+            try FileManager.default.moveItem(at: temp, to: dest)
+            reload()
+        } catch {
+            message = "下载失败：\(error.localizedDescription)"
+        }
+    }
+
+    func zip(_ entry: FileEntry) async {
+        busy = true
+        defer { busy = false }
+        let dest = FileStore.uniqueURL(in: dir, name: entry.name + ".zip")
+        let ok = await Task.detached(priority: .userInitiated) {
+            ZipArchive.create(from: entry.url, to: dest)
+        }.value
+        if ok { reload() } else { message = "压缩失败" }
+    }
+
+    func unzip(_ entry: FileEntry) async {
+        busy = true
+        defer { busy = false }
+        let base = entry.url.deletingPathExtension().lastPathComponent
+        let dest = FileStore.uniqueURL(in: dir, name: base)
+        let ok = await Task.detached(priority: .userInitiated) {
+            ZipArchive.extract(entry.url, to: dest)
+        }.value
+        if ok { reload() } else { message = "解压失败，这个 zip 可能用了不支持的压缩方式" }
+    }
+}
+
+extension URL: @retroactive Identifiable {
+    public var id: String { path }
+}
+
+struct PreviewView: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> QLPreviewController {
+        let controller = QLPreviewController()
+        controller.dataSource = context.coordinator
+        return controller
+    }
+    func updateUIViewController(_ uiViewController: QLPreviewController, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator(url: url) }
+    final class Coordinator: NSObject, QLPreviewControllerDataSource {
+        let url: URL
+        init(url: URL) { self.url = url }
+        func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+        func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
+            url as NSURL
+        }
+    }
+}
+
+struct ShareSheet: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
+
+// MARK: - zip 压缩（store 存储方式）与解压（store + deflate）
+
+enum ZipArchive {
+    static func create(from source: URL, to dest: URL) -> Bool {
+        var files: [(name: String, url: URL)] = []
+        let fm = FileManager.default
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: source.path, isDirectory: &isDir) else { return false }
+        if isDir.boolValue {
+            let base = source.deletingLastPathComponent().path
+            if let enumerator = fm.enumerator(at: source, includingPropertiesForKeys: [.isRegularFileKey]) {
+                for case let file as URL in enumerator {
+                    let isFile = (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) ?? false
+                    if isFile {
+                        files.append((String(file.path.dropFirst(base.count + 1)), file))
+                    }
+                }
+            }
+        } else {
+            files.append((source.lastPathComponent, source))
+        }
+        var out = Data()
+        var central = Data()
+        for file in files {
+            guard let data = try? Data(contentsOf: file.url) else { continue }
+            let nameData = Data(file.name.utf8)
+            let crc = crc32(data)
+            let offset = UInt32(out.count)
+            out.appendLE(UInt32(0x04034b50))
+            out.appendLE(UInt16(20)); out.appendLE(UInt16(0x0800))
+            out.appendLE(UInt16(0)); out.appendLE(UInt16(0)); out.appendLE(UInt16(0))
+            out.appendLE(crc); out.appendLE(UInt32(data.count)); out.appendLE(UInt32(data.count))
+            out.appendLE(UInt16(nameData.count)); out.appendLE(UInt16(0))
+            out.append(nameData); out.append(data)
+            central.appendLE(UInt32(0x02014b50))
+            central.appendLE(UInt16(20)); central.appendLE(UInt16(20)); central.appendLE(UInt16(0x0800))
+            central.appendLE(UInt16(0)); central.appendLE(UInt16(0)); central.appendLE(UInt16(0))
+            central.appendLE(crc); central.appendLE(UInt32(data.count)); central.appendLE(UInt32(data.count))
+            central.appendLE(UInt16(nameData.count))
+            central.appendLE(UInt16(0)); central.appendLE(UInt16(0)); central.appendLE(UInt16(0))
+            central.appendLE(UInt16(0)); central.appendLE(UInt32(0)); central.appendLE(offset)
+            central.append(nameData)
+        }
+        let centralOffset = UInt32(out.count)
+        out.append(central)
+        out.appendLE(UInt32(0x06054b50))
+        out.appendLE(UInt16(0)); out.appendLE(UInt16(0))
+        out.appendLE(UInt16(files.count)); out.appendLE(UInt16(files.count))
+        out.appendLE(UInt32(central.count)); out.appendLE(centralOffset)
+        out.appendLE(UInt16(0))
+        return (try? out.write(to: dest)) != nil
+    }
+
+    static func extract(_ zip: URL, to destDir: URL) -> Bool {
+        guard let data = try? Data(contentsOf: zip), data.count > 22 else { return false }
+        // 找 EOCD
+        var eocd = -1
+        var i = data.count - 22
+        while i >= 0 {
+            if data.u32(i) == 0x06054b50 { eocd = i; break }
+            i -= 1
+        }
+        guard eocd >= 0 else { return false }
+        let count = Int(data.u16(eocd + 10))
+        var pos = Int(data.u32(eocd + 16))
+        let fm = FileManager.default
+        try? fm.createDirectory(at: destDir, withIntermediateDirectories: true)
+        var extracted = 0
+        for _ in 0..<count {
+            guard pos + 46 <= data.count, data.u32(pos) == 0x02014b50 else { break }
+            let method = data.u16(pos + 10)
+            let compSize = Int(data.u32(pos + 20))
+            let uncompSize = Int(data.u32(pos + 24))
+            let nameLen = Int(data.u16(pos + 28))
+            let extraLen = Int(data.u16(pos + 30))
+            let commentLen = Int(data.u16(pos + 32))
+            let localOffset = Int(data.u32(pos + 42))
+            guard pos + 46 + nameLen <= data.count else { break }
+            let name = String(data: data.subdata(in: (pos + 46)..<(pos + 46 + nameLen)), encoding: .utf8) ?? ""
+            pos += 46 + nameLen + extraLen + commentLen
+            if name.isEmpty || name.hasSuffix("/") || name.contains("..") { continue }
+            guard localOffset + 30 <= data.count, data.u32(localOffset) == 0x04034b50 else { continue }
+            let localNameLen = Int(data.u16(localOffset + 26))
+            let localExtraLen = Int(data.u16(localOffset + 28))
+            let dataStart = localOffset + 30 + localNameLen + localExtraLen
+            guard dataStart + compSize <= data.count else { continue }
+            let comp = data.subdata(in: dataStart..<(dataStart + compSize))
+            let raw: Data?
+            if method == 0 {
+                raw = comp
+            } else if method == 8 {
+                raw = inflate(comp, expected: uncompSize)
+            } else {
+                raw = nil
+            }
+            guard let raw else { continue }
+            let target = destDir.appendingPathComponent(name)
+            try? fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if (try? raw.write(to: target)) != nil { extracted += 1 }
+        }
+        return extracted > 0
+    }
+
+    static func inflate(_ data: Data, expected: Int) -> Data? {
+        guard expected > 0 else { return Data() }
+        var dst = Data(count: expected)
+        let written = dst.withUnsafeMutableBytes { dstPtr -> Int in
+            data.withUnsafeBytes { srcPtr -> Int in
+                compression_decode_buffer(
+                    dstPtr.baseAddress!.assumingMemoryBound(to: UInt8.self), expected,
+                    srcPtr.baseAddress!.assumingMemoryBound(to: UInt8.self), data.count,
+                    nil, COMPRESSION_ZLIB)
+            }
+        }
+        guard written == expected else { return nil }
+        return dst
+    }
+
+    static func crc32(_ data: Data) -> UInt32 {
+        var table = [UInt32](repeating: 0, count: 256)
+        for n in 0..<256 {
+            var c = UInt32(n)
+            for _ in 0..<8 { c = (c & 1) != 0 ? 0xEDB88320 ^ (c >> 1) : c >> 1 }
+            table[n] = c
+        }
+        var crc: UInt32 = 0xFFFFFFFF
+        for byte in data {
+            crc = table[Int((crc ^ UInt32(byte)) & 0xFF)] ^ (crc >> 8)
+        }
+        return crc ^ 0xFFFFFFFF
+    }
+}
+
+extension Data {
+    mutating func appendLE(_ value: UInt16) {
+        var v = value.littleEndian
+        append(Data(bytes: &v, count: 2))
+    }
+    mutating func appendLE(_ value: UInt32) {
+        var v = value.littleEndian
+        append(Data(bytes: &v, count: 4))
+    }
+    func u16(_ offset: Int) -> UInt16 {
+        UInt16(self[offset]) | (UInt16(self[offset + 1]) << 8)
+    }
+    func u32(_ offset: Int) -> UInt32 {
+        UInt32(self[offset]) | (UInt32(self[offset + 1]) << 8)
+            | (UInt32(self[offset + 2]) << 16) | (UInt32(self[offset + 3]) << 24)
+    }
+}
+
+// MARK: - 局域网 Wi-Fi 传输（内置网页服务器）
+
+final class WebServer: ObservableObject {
+    @Published var running = false
+    @Published var address = ""
+    private var listener: NWListener?
+    let port: UInt16 = 8080
+
+    func start() {
+        guard listener == nil else { return }
+        do {
+            listener = try NWListener(using: .tcp, on: NWEndpoint.Port(rawValue: port)!)
+        } catch {
+            return
+        }
+        listener?.newConnectionHandler = { [weak self] connection in
+            self?.handle(connection)
+        }
+        listener?.stateUpdateHandler = { [weak self] state in
+            DispatchQueue.main.async {
+                switch state {
+                case .ready:
+                    self?.running = true
+                    self?.address = "http://\(Self.localIP() ?? "手机IP"):\(self?.port ?? 8080)"
+                case .failed, .cancelled:
+                    self?.running = false
+                default:
+                    break
+                }
+            }
+        }
+        listener?.start(queue: .global(qos: .userInitiated))
+    }
+
+    func stop() {
+        listener?.cancel()
+        listener = nil
+        running = false
+    }
+
+    static func localIP() -> String? {
+        var result: String?
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return nil }
+        var ptr: UnsafeMutablePointer<ifaddrs>? = first
+        while let current = ptr {
+            let interface = current.pointee
+            if interface.ifa_addr.pointee.sa_family == UInt8(AF_INET),
+               String(cString: interface.ifa_name) == "en0" {
+                var addr = interface.ifa_addr.pointee
+                var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                if getnameinfo(&addr, socklen_t(interface.ifa_addr.pointee.sa_len),
+                               &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
+                    result = String(cString: host)
+                }
+            }
+            ptr = interface.ifa_next
+        }
+        freeifaddrs(ifaddr)
+        return result
+    }
+
+    private func handle(_ connection: NWConnection) {
+        connection.start(queue: .global(qos: .userInitiated))
+        var buffer = Data()
+        func receive() {
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 262144) { [weak self] data, _, isComplete, error in
+                if let data { buffer.append(data) }
+                if let response = self?.process(buffer) {
+                    connection.send(content: response, completion: .contentProcessed { _ in
+                        connection.cancel()
+                    })
+                    return
+                }
+                if isComplete || error != nil || buffer.count > 200_000_000 {
+                    connection.cancel()
+                    return
+                }
+                receive()
+            }
+        }
+        receive()
+    }
+
+    // 返回 nil 表示请求还没收完整，继续接收
+    private func process(_ buffer: Data) -> Data? {
+        guard let headerEnd = buffer.range(of: Data("\r\n\r\n".utf8)) else {
+            return buffer.count > 65536 ? httpResponse(status: "400 Bad Request", body: Data()) : nil
+        }
+        let header = String(data: buffer.subdata(in: 0..<headerEnd.lowerBound), encoding: .utf8) ?? ""
+        let lines = header.split(separator: "\r\n").map(String.init)
+        guard let first = lines.first else { return httpResponse(status: "400 Bad Request", body: Data()) }
+        let parts = first.split(separator: " ").map(String.init)
+        guard parts.count >= 2 else { return httpResponse(status: "400 Bad Request", body: Data()) }
+        let method = parts[0]
+        let path = parts[1]
+        var contentLength = 0
+        var contentType = ""
+        for line in lines.dropFirst() {
+            let lower = line.lowercased()
+            if lower.hasPrefix("content-length:") {
+                contentLength = Int(line.dropFirst(15).trimmingCharacters(in: .whitespaces)) ?? 0
+            }
+            if lower.hasPrefix("content-type:") {
+                contentType = String(line.dropFirst(13)).trimmingCharacters(in: .whitespaces)
+            }
+        }
+        let bodyStart = headerEnd.upperBound
+        if method == "POST" && buffer.count - bodyStart < contentLength {
+            return nil
+        }
+        let body = buffer.count > bodyStart ? buffer.subdata(in: bodyStart..<min(buffer.count, bodyStart + contentLength)) : Data()
+
+        if method == "GET" && (path == "/" || path.hasPrefix("/?")) {
+            return httpResponse(status: "200 OK", body: Data(indexHTML().utf8),
+                                contentType: "text/html; charset=utf-8")
+        }
+        if method == "GET" && path.hasPrefix("/download?name=") {
+            let raw = String(path.dropFirst("/download?name=".count))
+            let name = raw.removingPercentEncoding ?? raw
+            let file = FileStore.documents.appendingPathComponent(name)
+            if !name.contains(".."), let data = try? Data(contentsOf: file) {
+                return httpResponse(status: "200 OK", body: data,
+                                    contentType: "application/octet-stream",
+                                    extra: "Content-Disposition: attachment; filename=\"\(name)\"\r\n")
+            }
+            return httpResponse(status: "404 Not Found", body: Data("not found".utf8))
+        }
+        if method == "POST" && path == "/upload" {
+            if saveUpload(body: body, contentType: contentType) {
+                return httpResponse(status: "200 OK",
+                                    body: Data("<meta charset=utf-8>上传成功，<a href=\"/\">返回文件列表</a>".utf8),
+                                    contentType: "text/html; charset=utf-8")
+            }
+            return httpResponse(status: "400 Bad Request", body: Data("upload failed".utf8))
+        }
+        return httpResponse(status: "404 Not Found", body: Data("not found".utf8))
+    }
+
+    private func saveUpload(body: Data, contentType: String) -> Bool {
+        guard let boundaryRange = contentType.range(of: "boundary=") else { return false }
+        let boundary = String(contentType[boundaryRange.upperBound...])
+        guard let nameRange = body.range(of: Data("filename=\"".utf8)) else { return false }
+        let afterName = body.subdata(in: nameRange.upperBound..<body.count)
+        guard let quoteEnd = afterName.range(of: Data("\"".utf8)) else { return false }
+        var filename = String(data: afterName.subdata(in: 0..<quoteEnd.lowerBound), encoding: .utf8) ?? ""
+        filename = (filename as NSString).lastPathComponent
+        if filename.isEmpty { return false }
+        guard let dataStartRange = body.range(of: Data("\r\n\r\n".utf8),
+                                              in: nameRange.upperBound..<body.count) else { return false }
+        let endMarker = Data(("\r\n--" + boundary).utf8)
+        guard let dataEndRange = body.range(of: endMarker,
+                                            in: dataStartRange.upperBound..<body.count) else { return false }
+        let fileData = body.subdata(in: dataStartRange.upperBound..<dataEndRange.lowerBound)
+        let dest = FileStore.uniqueURL(in: FileStore.documents, name: filename)
+        return (try? fileData.write(to: dest)) != nil
+    }
+
+    private func indexHTML() -> String {
+        let entries = FileStore.list(FileStore.documents)
+        var rows = ""
+        for entry in entries where !entry.isDirectory {
+            let encoded = entry.name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? entry.name
+            rows += "<li><a href=\"/download?name=\(encoded)\">\(entry.name)</a>（\(entry.sizeText)）</li>"
+        }
+        if rows.isEmpty { rows = "<li>暂无文件</li>" }
+        return """
+        <!doctype html><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>FileBox 文件管家</title>
+        <body style="font-family:-apple-system,sans-serif;margin:24px">
+        <h2>FileBox 文件管家</h2>
+        <form method="post" action="/upload" enctype="multipart/form-data">
+        <input type="file" name="file"> <button type="submit">上传到手机</button>
+        </form>
+        <h3>手机里的文件（点名字下载）</h3>
+        <ul>\(rows)</ul>
+        </body>
+        """
+    }
+
+    private func httpResponse(status: String, body: Data,
+                              contentType: String = "text/plain; charset=utf-8",
+                              extra: String = "") -> Data {
+        var head = "HTTP/1.1 \(status)\r\n"
+        head += "Content-Type: \(contentType)\r\n"
+        head += "Content-Length: \(body.count)\r\n"
+        head += extra
+        head += "Connection: close\r\n\r\n"
+        return Data(head.utf8) + body
+    }
+}
+
+struct TransferView: View {
+    @StateObject private var server = WebServer()
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("局域网 Wi-Fi 传输") {
+                    Text("手机和电脑连同一个 Wi-Fi，打开服务后，在电脑浏览器输入下面地址，就能把文件上传到手机、把手机里的文件下载到电脑。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    if server.running {
+                        Text(server.address)
+                            .font(.system(.body, design: .monospaced))
+                            .textSelection(.enabled)
+                        Button("停止服务", role: .destructive) { server.stop() }
+                    } else {
+                        Button("开启 Wi-Fi 传输") { server.start() }
+                    }
+                }
+                Section("注意") {
+                    Text("传输时保持 app 在前台、别锁屏。服务开着时，同一局域网里的人打开地址也能看到文件列表，用完记得关。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("Wi-Fi 传输")
+        }
+    }
+}
+
+struct AboutView: View {
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("FileBox 文件管家 v1.0.0") {
+                    Text("文件浏览、导入、新建文件夹、重命名、删除、分享导出、文件预览、zip 压缩与解压、从网址下载、局域网 Wi-Fi 传输。")
+                }
+                Section("还没做的") {
+                    Text("rar / 7z 解压、iCloud、文件 App 扩展，后面版本再加。")
+                }
+                Section("说明") {
+                    Text("文件存在 app 自己的文件夹里。删除 app 会连文件一起删，重要文件记得另外备份。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("说明")
+        }
+    }
+}
