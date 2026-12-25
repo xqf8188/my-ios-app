@@ -21,6 +21,17 @@ struct FileEntry: Identifiable, Hashable {
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         return ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
     }
+    var importDateText: String {
+        let date = (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate)
+            ?? (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+        guard let date else { return "" }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        return formatter.string(from: date)
+    }
+    var subtitleText: String {
+        importDateText.isEmpty ? sizeText : "\(sizeText) · 导入 \(importDateText)"
+    }
     var icon: String {
         if isDirectory { return "folder.fill" }
         switch url.pathExtension.lowercased() {
@@ -330,7 +341,7 @@ struct FolderView: View {
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.name).lineLimit(1)
-                Text(entry.sizeText).font(.caption).foregroundStyle(.secondary)
+                Text(entry.subtitleText).font(.caption).foregroundStyle(.secondary)
             }
         }
         .contentShape(Rectangle())

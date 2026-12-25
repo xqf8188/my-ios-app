@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
+import PhotosUI
 
 // MARK: - 分类（照原版排版：指南页分类列表）
 
@@ -69,6 +71,12 @@ struct GuideView: View {
     @State private var segment = 0
     @State private var searchText = ""
     @State private var counts: [String: Int] = [:]
+    @State private var showImporter = false
+    @State private var showPhotoPicker = false
+    @State private var photoItems: [PhotosPickerItem] = []
+    @State private var showNewFolder = false
+    @State private var newFolderName = ""
+    @State private var importMessage: String?
 
     var body: some View {
         NavigationStack {
@@ -130,6 +138,47 @@ struct GuideView: View {
             }
             .navigationTitle("指南")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button { showImporter = true } label: {
+                            Label("导入文件", systemImage: "doc.badge.plus")
+                        }
+                        Button { showPhotoPicker = true } label: {
+                            Label("从相册导入", systemImage: "photo.on.rectangle.angled")
+                        }
+                        Button { showNewFolder = true } label: {
+                            Label("新建文件夹", systemImage: "folder.badge.plus")
+                        }
+                    } label: {
+                        Image(systemName: "plus.circle.fill")
+                            .font(.title2)
+                    }
+                }
+            }
+            .fileImporter(isPresented: $showImporter,
+                          allowedContentTypes: [.item],
+                          allowsMultipleSelection: true) { result in
+                importFiles(result)
+            }
+            .photosPicker(isPresented: $showPhotoPicker,
+                          selection: $photoItems,
+                          matching: .any(of: [.images, .videos]))
+            .onChange(of: photoItems) { _, items in
+                Task { await importPhotos(items) }
+            }
+            .alert("新建文件夹", isPresented: $showNewFolder) {
+                TextField("文件夹名称", text: $newFolderName)
+                Button("取消", role: .cancel) { newFolderName = "" }
+                Button("创建") { createFolder() }
+            }
+            .alert("导入", isPresented: Binding(
+                get: { importMessage != nil },
+                set: { if !$0 { importMessage = nil } })) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(importMessage ?? "")
+            }
             .onAppear { refreshCounts() }
         }
     }
@@ -143,7 +192,7 @@ struct GuideView: View {
                 Image(systemName: FileEntry(url: url).icon).foregroundStyle(.blue)
                 VStack(alignment: .leading) {
                     Text(url.lastPathComponent).lineLimit(1)
-                    Text(FileEntry(url: url).sizeText)
+                    Text(FileEntry(url: url).subtitleText)
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -166,6 +215,62 @@ struct GuideView: View {
             }
         }
         .padding(.vertical, 2)
+    }
+
+    func importFiles(_ result: Result<[URL], Error>) {
+        switch result {
+        case .failure(let error):
+            importMessage = "导入失败：\(error.localizedDescription)"
+        case .success(let urls):
+            var ok = 0
+            var failed: [String] = []
+            for url in urls {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                let dest = FileStore.uniqueURL(in: FileStore.documents, name: url.lastPathComponent)
+                var coordError: NSError?
+                var copyError: Error?
+                NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordError) { readURL in
+                    do { try FileManager.default.copyItem(at: readURL, to: dest) }
+                    catch { copyError = error }
+                }
+                if copyError == nil && coordError == nil {
+                    ok += 1
+                } else {
+                    failed.append(url.lastPathComponent)
+                }
+            }
+            refreshCounts()
+            importMessage = failed.isEmpty
+                ? "已导入 \(ok) 个文件，在「全部文件」里"
+                : "导入成功 \(ok) 个，失败：\(failed.joined(separator: "、"))"
+        }
+    }
+
+    func importPhotos(_ items: [PhotosPickerItem]) async {
+        guard !items.isEmpty else { return }
+        var ok = 0
+        for item in items {
+            if let data = try? await item.loadTransferable(type: Data.self) {
+                let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
+                let name = "相册导入-\(Int(Date().timeIntervalSince1970))-\(ok).\(ext)"
+                let dest = FileStore.uniqueURL(in: FileStore.documents, name: name)
+                if (try? data.write(to: dest)) != nil { ok += 1 }
+            }
+        }
+        photoItems = []
+        refreshCounts()
+        importMessage = "已从相册导入 \(ok) 个文件，在「全部文件」里"
+    }
+
+    func createFolder() {
+        let name = newFolderName.trimmingCharacters(in: .whitespaces)
+        newFolderName = ""
+        guard !name.isEmpty else { return }
+        let dest = FileStore.uniqueURL(in: FileStore.documents, name: name)
+        try? FileManager.default.createDirectory(at: dest, withIntermediateDirectories: true)
+        refreshCounts()
+        importMessage = "已新建文件夹「\(dest.lastPathComponent)」"
     }
 
     func refreshCounts() {
@@ -199,7 +304,7 @@ struct CategoryListView: View {
                             .foregroundStyle(.blue).frame(width: 28)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(url.lastPathComponent).lineLimit(1)
-                            Text(FileEntry(url: url).sizeText)
+                            Text(FileEntry(url: url).subtitleText)
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
@@ -620,11 +725,14 @@ struct MoreView: View {
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
-                    HStack {
-                        Text("文件缓存")
-                        Spacer()
-                        Text(cacheText).foregroundStyle(.secondary)
-                        Button("清理") { clearCache() }
+                    NavigationLink {
+                        CacheView()
+                    } label: {
+                        HStack {
+                            Text("文件缓存")
+                            Spacer()
+                            Text(cacheText).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 Section {
@@ -650,7 +758,7 @@ struct MoreView: View {
             }
             .navigationTitle("更多")
             .navigationBarTitleDisplayMode(.inline)
-            .onAppear { cacheText = cacheSizeText() }
+            .onAppear { cacheText = CacheManager.totalText() }
             .alert("重置文件管家", isPresented: $showReset) {
                 Button("取消", role: .cancel) {}
                 Button("抹掉所有文件", role: .destructive) { resetAll() }
@@ -691,5 +799,123 @@ struct MoreView: View {
             at: FileStore.documents, includingPropertiesForKeys: nil)) ?? []
         for item in items { try? FileManager.default.removeItem(at: item) }
         DownloadManager.shared.clearAll()
+    }
+}
+
+// MARK: - 文件缓存清理
+enum CacheManager {
+    struct Item: Identifiable {
+        let name: String
+        let url: URL
+        var id: String { url.path }
+        var size: Int64 { CacheManager.size(of: url) }
+        var sizeText: String { ByteCountFormatter.string(fromByteCount: size, countStyle: .file) }
+    }
+    static var items: [Item] {
+        let fm = FileManager.default
+        var result: [Item] = [
+            Item(name: "临时文件", url: fm.temporaryDirectory),
+        ]
+        if let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask).first {
+            result.append(Item(name: "系统缓存", url: caches))
+        }
+        return result
+    }
+    static func size(of url: URL) -> Int64 {
+        var total: Int64 = 0
+        if let e = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey]) {
+            for case let file as URL in e {
+                let isFile = (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) ?? false
+                if isFile {
+                    total += Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+                }
+            }
+        }
+        return total
+    }
+    static func totalText() -> String {
+        let total = items.reduce(Int64(0)) { $0 + $1.size }
+        return ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
+    }
+    @discardableResult
+    static func clearAll() -> String {
+        let before = items.reduce(Int64(0)) { $0 + $1.size }
+        let fm = FileManager.default
+        for item in items {
+            let contents = (try? fm.contentsOfDirectory(at: item.url, includingPropertiesForKeys: nil)) ?? []
+            for file in contents { try? fm.removeItem(at: file) }
+        }
+        URLCache.shared.removeAllCachedResponses()
+        let after = items.reduce(Int64(0)) { $0 + $1.size }
+        let freed = max(0, before - after)
+        return "已清理，释放 \(ByteCountFormatter.string(fromByteCount: freed, countStyle: .file))，剩余缓存 \(ByteCountFormatter.string(fromByteCount: after, countStyle: .file))"
+    }
+}
+
+struct CacheView: View {
+    @State private var items: [CacheManager.Item] = []
+    @State private var showConfirm = false
+    @State private var result: String?
+    @State private var clearing = false
+    var body: some View {
+        List {
+            Section("缓存明细") {
+                ForEach(items) { item in
+                    HStack {
+                        Text(item.name)
+                        Spacer()
+                        Text(item.sizeText).foregroundStyle(.secondary)
+                    }
+                }
+                HStack {
+                    Text("总计").bold()
+                    Spacer()
+                    Text(CacheManager.totalText()).bold()
+                }
+            }
+            Section {
+                Button(role: .destructive) { showConfirm = true } label: {
+                    HStack {
+                        Spacer()
+                        if clearing { ProgressView().padding(.trailing, 6) }
+                        Text(clearing ? "清理中…" : "清理全部缓存")
+                        Spacer()
+                    }
+                }
+                .disabled(clearing)
+            } footer: {
+                Text("只清理临时文件和系统缓存，不会删除你导入的文件和下载内容。")
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .liquidGlassBackground()
+        .navigationTitle("文件缓存")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { items = CacheManager.items }
+        .alert("清理缓存", isPresented: $showConfirm) {
+            Button("取消", role: .cancel) {}
+            Button("清理", role: .destructive) { clear() }
+        } message: {
+            Text("清理临时文件和系统缓存共 \(CacheManager.totalText())？不会删除导入的文件。")
+        }
+        .alert("清理完成", isPresented: Binding(
+            get: { result != nil },
+            set: { if !$0 { result = nil } })) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(result ?? "")
+        }
+    }
+    func clear() {
+        clearing = true
+        Task.detached(priority: .userInitiated) {
+            let text = CacheManager.clearAll()
+            await MainActor.run {
+                items = CacheManager.items
+                clearing = false
+                result = text
+            }
+        }
     }
 }
