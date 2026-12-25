@@ -78,6 +78,10 @@ struct GuideView: View {
     @State private var newFolderName = ""
     @State private var importMessage: String?
     @State private var previewURL: URL?
+    @State private var showDownload = false
+    @State private var downloadURL = ""
+    @State private var showScanner = false
+    @State private var sortByName = (UserDefaults.standard.object(forKey: "sortByName") as? Bool) ?? true
 
     // 原版分类符号（照图3：指南针/下载/相机/音符/胶片/文稿/扳手/电子书/Swift鸟/书脊/光盘）
     func symbol(for name: String) -> String {
@@ -127,6 +131,25 @@ struct GuideView: View {
             .sheet(item: $previewURL) { url in
                 PreviewSheet(url: url)
             }
+            .sheet(isPresented: $showScanner) {
+                QRScannerView { code in
+                    if code.hasPrefix("http") {
+                        downloadURL = code
+                        showDownload = true
+                    } else {
+                        importMessage = code
+                    }
+                }
+            }
+            .alert("从网址下载", isPresented: $showDownload) {
+                TextField("https://…", text: $downloadURL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("取消", role: .cancel) { downloadURL = "" }
+                Button("下载") { Task { await downloadToDocuments() } }
+            } message: {
+                Text("文件会保存到 Shu 文件。")
+            }
             .alert("新建文件夹", isPresented: $showNewFolder) {
                 TextField("文件夹名称", text: $newFolderName)
                 Button("取消", role: .cancel) { newFolderName = "" }
@@ -158,30 +181,32 @@ struct GuideView: View {
             .glassCard(cornerRadius: 10)
             Menu {
                 Button { showImporter = true } label: {
-                    Label("导入文件", systemImage: "doc.badge.plus")
-                }
-                Button { showPhotoPicker = true } label: {
-                    Label("从相册导入", systemImage: "photo.on.rectangle.angled")
+                    Label("导入文件", systemImage: "square.and.arrow.down")
                 }
                 Button { showNewFolder = true } label: {
                     Label("新建文件夹", systemImage: "folder.badge.plus")
                 }
-            } label: {
-                Image(systemName: "plus.circle.fill")
-                    .font(.title3)
-            }
-            Menu {
-                Button { showImporter = true } label: {
-                    Label("导入文件", systemImage: "doc.badge.plus")
+                Button { showDownload = true } label: {
+                    Label("从网址下载", systemImage: "arrow.down.circle")
+                }
+                Button { showScanner = true } label: {
+                    Label("扫二维码", systemImage: "qrcode.viewfinder")
                 }
                 Button { showPhotoPicker = true } label: {
-                    Label("从相册导入", systemImage: "photo.on.rectangle.angled")
+                    Label("从相册导入", systemImage: "photo.on.rectangle")
                 }
-                Button { showNewFolder = true } label: {
-                    Label("新建文件夹", systemImage: "folder.badge.plus")
+                Button {
+                    importMessage = ConvertTools.mergePDFs(in: FileStore.documents)
+                        ? "PDF 已合并" : "Shu 文件里 PDF 不足 2 个"
+                    refreshCounts()
+                } label: {
+                    Label("合并本文件夹 PDF", systemImage: "doc.on.doc")
                 }
-                Button { refreshCounts() } label: {
-                    Label("刷新数量", systemImage: "arrow.clockwise")
+                Button {
+                    sortByName.toggle()
+                    UserDefaults.standard.set(sortByName, forKey: "sortByName")
+                } label: {
+                    Label(sortByName ? "按时间排序" : "按名称排序", systemImage: "arrow.up.arrow.down")
                 }
             } label: {
                 Text("编辑")
@@ -219,13 +244,6 @@ struct GuideView: View {
     var categoryList: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                NavigationLink {
-                    FolderView(dir: FileStore.documents, title: "全部文件")
-                } label: {
-                    categoryRow(name: "全部文件", count: counts["全部文件"] ?? 0)
-                }
-                .buttonStyle(.plain)
-                rowDivider
                 ForEach(Categories.all) { category in
                     NavigationLink {
                         CategoryListView(category: category)
@@ -279,13 +297,6 @@ struct GuideView: View {
     var workspaceList: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                NavigationLink {
-                    FolderView(dir: FileStore.documents, title: "工作区")
-                } label: {
-                    categoryRow(name: "全部文件", count: counts["全部文件"] ?? 0)
-                }
-                .buttonStyle(.plain)
-                rowDivider
                 HStack(spacing: 16) {
                     ShuFolderIcon(symbol: "folder.badge.plus")
                     VStack(alignment: .leading, spacing: 3) {
@@ -324,6 +335,26 @@ struct GuideView: View {
         .scrollContentBackground(.hidden)
     }
 
+    func downloadToDocuments() async {
+        let text = downloadURL.trimmingCharacters(in: .whitespaces)
+        downloadURL = ""
+        guard let url = URL(string: text), url.scheme?.hasPrefix("http") == true else {
+            importMessage = "网址不对"
+            return
+        }
+        do {
+            let (temp, response) = try await URLSession.shared.download(from: url)
+            var name = response.suggestedFilename ?? url.lastPathComponent
+            if name.isEmpty { name = "download" }
+            let dest = FileStore.uniqueURL(in: FileStore.documents, name: name)
+            try FileManager.default.moveItem(at: temp, to: dest)
+            refreshCounts()
+            importMessage = "已下载「\(dest.lastPathComponent)」，在最近导入里"
+        } catch {
+            importMessage = "下载失败：\(error.localizedDescription)"
+        }
+    }
+
     func importFiles(_ result: Result<[URL], Error>) {
         switch result {
         case .failure(let error):
@@ -349,7 +380,7 @@ struct GuideView: View {
             }
             refreshCounts()
             importMessage = failed.isEmpty
-                ? "已导入 \(ok) 个文件，在「全部文件」里"
+                ? "已导入 \(ok) 个文件，在「最近导入」里"
                 : "导入成功 \(ok) 个，失败：\(failed.joined(separator: "、"))"
         }
     }
@@ -367,7 +398,7 @@ struct GuideView: View {
         }
         photoItems = []
         refreshCounts()
-        importMessage = "已从相册导入 \(ok) 个文件，在「全部文件」里"
+        importMessage = "已从相册导入 \(ok) 个文件，在「最近导入」里"
     }
 
     func createFolder() {
@@ -909,7 +940,7 @@ struct MoreView: View {
                 total += Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
             }
         }
-        return ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
+        return formatBytes(total)
     }
 
     func clearCache() {
@@ -934,7 +965,7 @@ enum CacheManager {
         let url: URL
         var id: String { url.path }
         var size: Int64 { CacheManager.size(of: url) }
-        var sizeText: String { ByteCountFormatter.string(fromByteCount: size, countStyle: .file) }
+        var sizeText: String { formatBytes(size) }
     }
     static var items: [Item] {
         let fm = FileManager.default
@@ -960,7 +991,7 @@ enum CacheManager {
     }
     static func totalText() -> String {
         let total = items.reduce(Int64(0)) { $0 + $1.size }
-        return ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
+        return formatBytes(total)
     }
     @discardableResult
     static func clearAll() -> String {
@@ -973,7 +1004,7 @@ enum CacheManager {
         URLCache.shared.removeAllCachedResponses()
         let after = items.reduce(Int64(0)) { $0 + $1.size }
         let freed = max(0, before - after)
-        return "已清理，释放 \(ByteCountFormatter.string(fromByteCount: freed, countStyle: .file))，剩余缓存 \(ByteCountFormatter.string(fromByteCount: after, countStyle: .file))"
+        return "已清理，释放 \(formatBytes(freed))，剩余缓存 \(formatBytes(after))"
     }
 }
 

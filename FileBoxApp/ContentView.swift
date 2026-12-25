@@ -9,6 +9,22 @@ import PhotosUI
 // 文件浏览 / 导入 / 新建文件夹 / 重命名 / 删除 / 分享 / 预览 /
 // zip 压缩与解压 / 网址下载 / 局域网 Wi-Fi 传输
 
+
+// 文件大小格式：0 显示 0 KB（不用 Zero KB）
+func formatBytes(_ bytes: Int64) -> String {
+    if bytes <= 0 { return "0 KB" }
+    let units = ["B", "KB", "MB", "GB", "TB"]
+    var value = Double(bytes)
+    var unit = 0
+    while value >= 1024 && unit < units.count - 1 {
+        value /= 1024
+        unit += 1
+    }
+    if unit == 0 { return "\(bytes) B" }
+    let text = value >= 100 ? String(format: "%.0f", value) : String(format: "%.1f", value)
+    return "\(text.hasSuffix(".0") ? String(text.dropLast(2)) : text) \(units[unit])"
+}
+
 struct FileEntry: Identifiable, Hashable {
     let url: URL
     var id: String { url.path }
@@ -19,7 +35,7 @@ struct FileEntry: Identifiable, Hashable {
     var sizeText: String {
         if isDirectory { return "文件夹" }
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        return ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
+        return formatBytes(Int64(size))
     }
     var importDateText: String {
         let date = (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate)
@@ -106,7 +122,7 @@ struct FolderView: View {
     @State private var shareURL: URL?
     @State private var infoURL: URL?
     @State private var searchText = ""
-    @State private var sortByName = true
+    @State private var sortByName = (UserDefaults.standard.object(forKey: "sortByName") as? Bool) ?? true
     @State private var showScanner = false
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showPhotoPicker = false
@@ -239,26 +255,11 @@ struct FolderView: View {
         .liquidGlassBackground()
         .navigationTitle(title)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button { importing = true } label: { Label("导入文件", systemImage: "square.and.arrow.down") }
-                    Button { showNewFolder = true } label: { Label("新建文件夹", systemImage: "folder.badge.plus") }
-                    Button { showDownload = true } label: { Label("从网址下载", systemImage: "arrow.down.circle") }
-                    Button { showScanner = true } label: { Label("扫二维码", systemImage: "qrcode.viewfinder") }
-                    Button { showPhotoPicker = true } label: { Label("从相册导入", systemImage: "photo.on.rectangle") }
-                    if FileClipboard.url != nil {
-                        Button { pasteFile() } label: { Label("粘贴到这里", systemImage: "doc.on.clipboard") }
+            if FileClipboard.url != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { pasteFile() } label: {
+                        Label("粘贴到这里", systemImage: "doc.on.clipboard")
                     }
-                    Button {
-                        message = ConvertTools.mergePDFs(in: dir) ? "PDF 已合并" : "当前文件夹里 PDF 不足 2 个"
-                        reload()
-                    } label: { Label("合并本文件夹 PDF", systemImage: "doc.on.doc") }
-                    Button {
-                        sortByName.toggle()
-                        reload()
-                    } label: { Label(sortByName ? "按时间排序" : "按名称排序", systemImage: "arrow.up.arrow.down") }
-                } label: {
-                    Image(systemName: "plus.circle.fill").font(.title3)
                 }
             }
         }

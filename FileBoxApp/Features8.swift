@@ -30,7 +30,7 @@ struct ArchivePreviewView: View {
     }
     var sizeText: String {
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        return ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
+        return formatBytes(Int64(size))
     }
     var fileCount: Int { entries.filter { !$0.isDirectory }.count }
 
