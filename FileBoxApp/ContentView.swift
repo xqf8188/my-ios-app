@@ -103,44 +103,6 @@ struct FolderView: View {
 
     var body: some View {
         AnyView(fileList)
-    }
-
-    var fileList: some View {
-        List {
-            if entries.isEmpty {
-                Text("这里是空的。点右上角 + 导入文件，或用 Wi-Fi 传输从电脑传进来。")
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(filteredEntries) { entry in
-                entryCell(entry)
-            }
-            .onDelete(perform: deleteEntries)
-        }
-        .navigationTitle(title)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button { importing = true } label: { Label("导入文件", systemImage: "square.and.arrow.down") }
-                    Button { showNewFolder = true } label: { Label("新建文件夹", systemImage: "folder.badge.plus") }
-                    Button { showDownload = true } label: { Label("从网址下载", systemImage: "arrow.down.circle") }
-                    Button { showScanner = true } label: { Label("扫二维码", systemImage: "qrcode.viewfinder") }
-                    Button { showPhotoPicker = true } label: { Label("从相册导入", systemImage: "photo.on.rectangle") }
-                    if FileClipboard.url != nil {
-                        Button { pasteFile() } label: { Label("粘贴到这里", systemImage: "doc.on.clipboard") }
-                    }
-                    Button {
-                        message = ConvertTools.mergePDFs(in: dir) ? "PDF 已合并" : "当前文件夹里 PDF 不足 2 个"
-                        reload()
-                    } label: { Label("合并本文件夹 PDF", systemImage: "doc.on.doc") }
-                    Button {
-                        sortByName.toggle()
-                        reload()
-                    } label: { Label(sortByName ? "按时间排序" : "按名称排序", systemImage: "arrow.up.arrow.down") }
-                } label: {
-                    Image(systemName: "plus.circle.fill").font(.title3)
-                }
-            }
-        }
         .fileImporter(isPresented: $importing,
                       allowedContentTypes: [.item],
                       allowsMultipleSelection: true) { result in
@@ -234,6 +196,44 @@ struct FolderView: View {
             }
         }
         .onAppear { reload() }
+    }
+
+    var fileList: some View {
+        List {
+            if entries.isEmpty {
+                Text("这里是空的。点右上角 + 导入文件，或用 Wi-Fi 传输从电脑传进来。")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(filteredEntries) { entry in
+                entryCell(entry)
+            }
+            .onDelete(perform: deleteEntries)
+        }
+        .navigationTitle(title)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button { importing = true } label: { Label("导入文件", systemImage: "square.and.arrow.down") }
+                    Button { showNewFolder = true } label: { Label("新建文件夹", systemImage: "folder.badge.plus") }
+                    Button { showDownload = true } label: { Label("从网址下载", systemImage: "arrow.down.circle") }
+                    Button { showScanner = true } label: { Label("扫二维码", systemImage: "qrcode.viewfinder") }
+                    Button { showPhotoPicker = true } label: { Label("从相册导入", systemImage: "photo.on.rectangle") }
+                    if FileClipboard.url != nil {
+                        Button { pasteFile() } label: { Label("粘贴到这里", systemImage: "doc.on.clipboard") }
+                    }
+                    Button {
+                        message = ConvertTools.mergePDFs(in: dir) ? "PDF 已合并" : "当前文件夹里 PDF 不足 2 个"
+                        reload()
+                    } label: { Label("合并本文件夹 PDF", systemImage: "doc.on.doc") }
+                    Button {
+                        sortByName.toggle()
+                        reload()
+                    } label: { Label(sortByName ? "按时间排序" : "按名称排序", systemImage: "arrow.up.arrow.down") }
+                } label: {
+                    Image(systemName: "plus.circle.fill").font(.title3)
+                }
+            }
+        }
     }
 
     func deleteEntries(_ offsets: IndexSet) {
