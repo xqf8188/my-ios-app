@@ -265,27 +265,30 @@ enum ArchiveEngine {
 // MARK: - 基础解压
 extension ArchiveEngine {
     static func appleDecompress(_ data: Data, _ algo: compression_algorithm) throws -> Data {
-        // 流式解压，未知输出大小
         var out = Data()
         let chunk = 1 << 20
         var dst = [UInt8](repeating: 0, count: chunk)
-        var status: compression_status = COMPRESSION_STATUS_OK
         try data.withUnsafeBytes { (srcRaw: UnsafeRawBufferPointer) in
-            var stream = compression_stream(dst_ptr: &dst, dst_size: chunk, src_ptr: srcRaw.baseAddress!.assumingMemoryBound(to: UInt8.self), src_size: data.count)
-            guard compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, algo) == COMPRESSION_STATUS_OK else {
-                throw NSError(domain: "Archive", code: 1, userInfo: [NSLocalizedDescriptionKey: "解压初始化失败"])
-            }
-            defer { compression_stream_destroy(&stream) }
-            repeat {
-                stream.dst_ptr = &dst
-                stream.dst_size = chunk
-                status = compression_stream_process(&stream, Int32(COMPRESSION_STREAM_FINALIZE.rawValue))
-                let produced = chunk - stream.dst_size
-                if produced > 0 { out.append(dst, count: produced) }
-                if status == COMPRESSION_STATUS_ERROR {
-                    throw NSError(domain: "Archive", code: 2, userInfo: [NSLocalizedDescriptionKey: "数据损坏或格式不支持"])
+            try dst.withUnsafeMutableBufferPointer { dstBuf in
+                var stream = compression_stream(dst_ptr: dstBuf.baseAddress!, dst_size: chunk,
+                                                src_ptr: srcRaw.baseAddress!.assumingMemoryBound(to: UInt8.self),
+                                                src_size: data.count)
+                guard compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, algo) == COMPRESSION_STATUS_OK else {
+                    throw NSError(domain: "Archive", code: 1, userInfo: [NSLocalizedDescriptionKey: "解压初始化失败"])
                 }
-            } while status == COMPRESSION_STATUS_OK
+                defer { compression_stream_destroy(&stream) }
+                var status: compression_status = COMPRESSION_STATUS_OK
+                repeat {
+                    stream.dst_ptr = dstBuf.baseAddress!
+                    stream.dst_size = chunk
+                    status = compression_stream_process(&stream, Int32(COMPRESSION_STREAM_FINALIZE.rawValue))
+                    let produced = chunk - stream.dst_size
+                    if produced > 0 { out.append(dstBuf.baseAddress!, count: produced) }
+                    if status == COMPRESSION_STATUS_ERROR {
+                        throw NSError(domain: "Archive", code: 2, userInfo: [NSLocalizedDescriptionKey: "数据损坏或格式不支持"])
+                    }
+                } while status == COMPRESSION_STATUS_OK
+            }
         }
         return out
     }
@@ -1306,7 +1309,7 @@ extension ArchiveEngine {
         let sectorsPerCluster = Int(data[13])
         let mftCluster = Int(data.u64(48))
         let recordSizeRaw = Int8(bitPattern: data[64])
-        let recordSize = recordSizeRaw < 0 ? (1 << Int(-recordSizeRaw)) : recordSizeRaw * sectorsPerCluster * bytesPerSector
+        let recordSize = recordSizeRaw < 0 ? (1 << Int(-recordSizeRaw)) : Int(recordSizeRaw) * sectorsPerCluster * bytesPerSector
         let mftOff = mftCluster * sectorsPerCluster * bytesPerSector
         var count = 0
         var names: [String] = []
