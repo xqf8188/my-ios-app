@@ -106,14 +106,11 @@ struct FolderView: View {
         .fileImporter(isPresented: $importing,
                       allowedContentTypes: [.item],
                       allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result {
-                for url in urls {
-                    let scoped = url.startAccessingSecurityScopedResource()
-                    let dest = FileStore.uniqueURL(in: dir, name: url.lastPathComponent)
-                    try? FileManager.default.copyItem(at: url, to: dest)
-                    if scoped { url.stopAccessingSecurityScopedResource() }
-                }
-                reload()
+            switch result {
+            case .success(let urls):
+                importFiles(urls)
+            case .failure(let error):
+                message = "导入失败：\(error.localizedDescription)"
             }
         }
         .alert("新建文件夹", isPresented: $showNewFolder) {
@@ -158,7 +155,7 @@ struct FolderView: View {
             }
         }
         .sheet(item: $previewURL) { url in
-            PreviewView(url: url)
+            PreviewSheet(url: url)
         }
         .sheet(item: $shareURL) { url in
             ShareSheet(url: url)
@@ -231,6 +228,43 @@ struct FolderView: View {
                     } label: { Label(sortByName ? "按时间排序" : "按名称排序", systemImage: "arrow.up.arrow.down") }
                 } label: {
                     Image(systemName: "plus.circle.fill").font(.title3)
+                }
+            }
+        }
+    }
+
+    func importFiles(_ urls: [URL]) {
+        busy = true
+        Task.detached(priority: .userInitiated) {
+            var imported = 0
+            var failures: [String] = []
+            for url in urls {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                // iCloud 文件先触发下载
+                if FileManager.default.isUbiquitousItem(at: url) {
+                    try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+                }
+                let dest = FileStore.uniqueURL(in: dir, name: url.lastPathComponent)
+                var coordError: NSError?
+                var copyError: Error?
+                NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordError) { readURL in
+                    do { try FileManager.default.copyItem(at: readURL, to: dest) }
+                    catch { copyError = error }
+                }
+                if let e = coordError ?? (copyError as NSError?) {
+                    failures.append("\(url.lastPathComponent)：\(e.localizedDescription)")
+                } else {
+                    imported += 1
+                }
+            }
+            await MainActor.run {
+                busy = false
+                reload()
+                if failures.isEmpty {
+                    message = "已导入 \(imported) 个文件到当前文件夹。"
+                } else {
+                    message = "导入 \(imported) 个，失败 \(failures.count) 个。\n" + failures.joined(separator: "\n")
                 }
             }
         }
@@ -431,6 +465,26 @@ struct FolderView: View {
 
 extension URL: @retroactive Identifiable {
     public var id: String { path }
+}
+
+struct PreviewSheet: View {
+    let url: URL
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            PreviewView(url: url)
+                .ignoresSafeArea(edges: .bottom)
+                .navigationTitle(url.lastPathComponent)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { dismiss() } label: {
+                            Label("返回", systemImage: "chevron.left")
+                        }
+                    }
+                }
+        }
+    }
 }
 
 struct PreviewView: UIViewControllerRepresentable {

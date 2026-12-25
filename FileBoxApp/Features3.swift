@@ -207,7 +207,7 @@ struct CategoryListView: View {
         }
         .listStyle(.plain)
         .navigationTitle(category.name)
-        .sheet(item: $previewURL) { url in PreviewView(url: url) }
+        .sheet(item: $previewURL) { url in PreviewSheet(url: url) }
         .sheet(item: $shareURL) { url in ShareSheet(url: url) }
         .onAppear { files = Categories.files(for: category) }
     }
