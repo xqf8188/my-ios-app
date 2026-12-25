@@ -107,23 +107,8 @@ struct FolderView: View {
                 Text("这里是空的。点右上角 + 导入文件，或用 Wi-Fi 传输从电脑传进来。")
                     .foregroundStyle(.secondary)
             }
-            ForEach(entries.filter { searchText.isEmpty || $0.name.localizedCaseInsensitiveContains(searchText) }) { entry in
-                if entry.isDirectory {
-                    NavigationLink {
-                        FolderView(dir: entry.url, title: entry.name)
-                    } label: {
-                        row(entry)
-                    }
-                    .contextMenu { menu(entry) }
-                } else {
-                    Button {
-                        previewURL = entry.url
-                    } label: {
-                        row(entry)
-                    }
-                    .buttonStyle(.plain)
-                    .contextMenu { menu(entry) }
-                }
+            ForEach(filteredEntries) { entry in
+                entryCell(entry)
             }
             .onDelete { offsets in
                 for index in offsets {
@@ -250,6 +235,31 @@ struct FolderView: View {
             }
         }
         .onAppear { reload() }
+    }
+
+    var filteredEntries: [FileEntry] {
+        if searchText.isEmpty { return entries }
+        return entries.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
+    }
+
+    @ViewBuilder
+    func entryCell(_ entry: FileEntry) -> some View {
+        if entry.isDirectory {
+            NavigationLink {
+                FolderView(dir: entry.url, title: entry.name)
+            } label: {
+                row(entry)
+            }
+            .contextMenu { menu(entry) }
+        } else {
+            Button {
+                previewURL = entry.url
+            } label: {
+                row(entry)
+            }
+            .buttonStyle(.plain)
+            .contextMenu { menu(entry) }
+        }
     }
 
     func row(_ entry: FileEntry) -> some View {
