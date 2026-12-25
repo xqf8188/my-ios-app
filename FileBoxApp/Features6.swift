@@ -6,6 +6,7 @@ import AVKit
 import ImageIO
 import UniformTypeIdentifiers
 import CryptoKit
+import Compression
 
 // MARK: - 内嵌素材 / 多帧提取
 enum AssetExtractor {
