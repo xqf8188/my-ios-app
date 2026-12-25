@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import AVFoundation
 import CommonCrypto
+import Compression
 import CryptoKit
 import Lottie
 import LAME
@@ -756,7 +757,7 @@ extension ArchiveEngine {
             case 5: // lz4
                 return appleDecompressData(block, COMPRESSION_LZ4)
             case 6: // zstd
-                return zstdDecompress(block)
+                return try? zstdDecompress(block)
             default:
                 return nil
             }
