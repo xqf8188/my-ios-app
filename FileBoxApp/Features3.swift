@@ -29,7 +29,7 @@ enum Categories {
         FileCategory(name: "脚本配置", icon: "chevron.left.forwardslash.chevron.right",
                      extensions: ["js", "py", "sh", "lua", "json", "xml", "html", "css", "swift", "dart"]),
         FileCategory(name: "压缩文档", icon: "archivebox.fill",
-                     extensions: ["zip", "rar", "7z", "tar", "gz", "xz", "bz2", "tgz", "zst", "br"]),
+                     extensions: ["zip","rar","7z","tar","tgz","gz","bz","bz2","tbz","xz","txz","xar","xip","lz4","tlz","cpio","cpgz","zst","br","iso","udf","nrg","cab","wim","dmg","vhd","vmdk","qcow","qcow2","deb","rpm","crx","xpi","ar","001"]),
         FileCategory(name: "镜像文件", icon: "opticaldiscdrive.fill",
                      extensions: ["iso", "dmg", "img", "vmdk", "qcow2"]),
     ]
@@ -176,6 +176,10 @@ struct CategoryListView: View {
     @State private var files: [URL] = []
     @State private var previewURL: URL?
     @State private var shareURL: URL?
+    @State private var message = ""
+    @State private var passwordURL: URL?
+    @State private var archivePassword = ""
+    @State private var busy = false
 
     var body: some View {
         List {
@@ -198,6 +202,11 @@ struct CategoryListView: View {
                 .contextMenu {
                     Button { previewURL = url } label: { Label("预览", systemImage: "eye") }
                     Button { shareURL = url } label: { Label("分享 / 导出", systemImage: "square.and.arrow.up") }
+                    if ArchiveEngine.isArchive(url) {
+                        Button { Task { await extract(url, password: nil) } } label: { Label("解压到这里", systemImage: "doc.zipper") }
+                        Button { passwordURL = url } label: { Label("输入密码解压", systemImage: "lock.open") }
+                    }
+                    Button { Task { await compress(url) } } label: { Label("压缩为 zip", systemImage: "archivebox") }
                     Button(role: .destructive) {
                         try? FileManager.default.removeItem(at: url)
                         files = Categories.files(for: category)
@@ -209,7 +218,51 @@ struct CategoryListView: View {
         .navigationTitle(category.name)
         .sheet(item: $previewURL) { url in PreviewSheet(url: url) }
         .sheet(item: $shareURL) { url in ShareSheet(url: url) }
+        .alert("输入解压密码", isPresented: Binding(
+            get: { passwordURL != nil },
+            set: { if !$0 { passwordURL = nil } })) {
+            SecureField("密码（支持中文）", text: $archivePassword)
+            Button("取消", role: .cancel) { passwordURL = nil; archivePassword = "" }
+            Button("解压") {
+                if let url = passwordURL {
+                    let pw = archivePassword
+                    passwordURL = nil; archivePassword = ""
+                    Task { await extract(url, password: pw) }
+                }
+            }
+        } message: {
+            Text("zip / rar 带密码时在这里输入，多卷分卷会自动合并同目录分卷。")
+        }
+        .alert("提示", isPresented: Binding(
+            get: { !message.isEmpty },
+            set: { if !$0 { message = "" } })) {
+            Button("好的", role: .cancel) { message = "" }
+        } message: { Text(message) }
+        .overlay { if busy { ProgressView("处理中…").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)) } }
         .onAppear { files = Categories.files(for: category) }
+    }
+
+    func extract(_ url: URL, password: String?) async {
+        busy = true
+        defer { busy = false }
+        let dest = FileStore.uniqueURL(in: url.deletingLastPathComponent(),
+                                       name: ArchiveEngine.stripExt(url.lastPathComponent) + " 解压")
+        let result = await Task.detached(priority: .userInitiated) {
+            ArchiveEngine.extract(file: url, password: password, to: dest)
+        }.value
+        files = Categories.files(for: category)
+        message = result.0 > 0 ? "\(result.1)，在「\(dest.lastPathComponent)」文件夹里" : result.1
+    }
+
+    func compress(_ url: URL) async {
+        busy = true
+        defer { busy = false }
+        let dest = FileStore.uniqueURL(in: url.deletingLastPathComponent(), name: url.lastPathComponent + ".zip")
+        let ok = await Task.detached(priority: .userInitiated) {
+            ZipArchive.create(from: url, to: dest)
+        }.value
+        files = Categories.files(for: category)
+        message = ok ? "已压缩为 \(dest.lastPathComponent)" : "压缩失败"
     }
 }
 

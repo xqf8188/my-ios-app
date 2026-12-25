@@ -10,6 +10,9 @@ packages:
   UnrarKit:
     url: https://github.com/abbeycode/UnrarKit
     branch: v2.11
+  zstd:
+    url: https://github.com/facebook/zstd
+    from: 1.5.6
 targets:
   MyApp:
     type: application
@@ -38,6 +41,8 @@ targets:
     dependencies:
       - package: SWCompression
       - package: UnrarKit
+      - package: zstd
+        product: libzstd
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.weikanshijie.filebox

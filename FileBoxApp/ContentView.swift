@@ -100,6 +100,8 @@ struct FolderView: View {
     @State private var showPhotoPicker = false
     @State private var message = ""
     @State private var busy = false
+    @State private var passwordTarget: FileEntry?
+    @State private var archivePassword = ""
 
     var body: some View {
         AnyView(fileList)
@@ -184,6 +186,21 @@ struct FolderView: View {
             Button("好的", role: .cancel) { message = "" }
         } message: {
             Text(message)
+        }
+        .alert("输入解压密码", isPresented: Binding(
+            get: { passwordTarget != nil },
+            set: { if !$0 { passwordTarget = nil } })) {
+            SecureField("密码（支持中文）", text: $archivePassword)
+            Button("取消", role: .cancel) { passwordTarget = nil; archivePassword = "" }
+            Button("解压") {
+                if let target = passwordTarget {
+                    let pw = archivePassword
+                    passwordTarget = nil; archivePassword = ""
+                    Task { await unzip(target, password: pw) }
+                }
+            }
+        } message: {
+            Text("zip / rar 带密码时在这里输入，多卷分卷会自动合并同目录分卷。")
         }
         .overlay {
             if busy {
@@ -322,11 +339,11 @@ struct FolderView: View {
             Button { previewURL = entry.url } label: { Label("预览", systemImage: "eye") }
         }
         Button { shareURL = entry.url } label: { Label("分享 / 导出", systemImage: "square.and.arrow.up") }
-        if ["zip", "rar", "7z", "tar", "gz", "gzip", "tgz", "xz", "bz2"].contains(entry.url.pathExtension.lowercased()) {
-            Button { Task { await unzip(entry) } } label: { Label("解压到这里", systemImage: "doc.zipper") }
-        } else {
-            Button { Task { await zip(entry) } } label: { Label("压缩为 zip", systemImage: "archivebox") }
+        if ArchiveEngine.isArchive(entry.url) {
+            Button { Task { await unzip(entry, password: nil) } } label: { Label("解压到这里", systemImage: "doc.zipper") }
+            Button { passwordTarget = entry } label: { Label("输入密码解压", systemImage: "lock.open") }
         }
+        Button { Task { await zip(entry) } } label: { Label("压缩为 zip", systemImage: "archivebox") }
         Button { infoURL = entry.url } label: { Label("文件信息", systemImage: "info.circle") }
         if ["jpg", "jpeg", "png", "gif", "heic", "mp4", "mov"].contains(entry.url.pathExtension.lowercased()) {
             Button {
@@ -451,15 +468,16 @@ struct FolderView: View {
         if ok { reload() } else { message = "压缩失败" }
     }
 
-    func unzip(_ entry: FileEntry) async {
+    func unzip(_ entry: FileEntry, password: String?) async {
         busy = true
         defer { busy = false }
-        let base = entry.url.deletingPathExtension().lastPathComponent
-        let dest = FileStore.uniqueURL(in: dir, name: base)
-        let ok = await Task.detached(priority: .userInitiated) {
-            ArchiveExtractor.extract(entry.url, to: dest)
+        let base = ArchiveEngine.stripExt(entry.name)
+        let dest = FileStore.uniqueURL(in: dir, name: base + " 解压")
+        let result = await Task.detached(priority: .userInitiated) {
+            ArchiveEngine.extract(file: entry.url, password: password, to: dest)
         }.value
-        if ok { reload() } else { message = "解压失败，可能用了不支持的压缩方式或有密码" }
+        reload()
+        message = result.0 > 0 ? "\(result.1)，在「\(dest.lastPathComponent)」文件夹里" : result.1
     }
 }
 
