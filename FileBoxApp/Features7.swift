@@ -1465,6 +1465,7 @@ enum SevenZipAES {
         let padded = input.count % 16 == 0 ? input : input + Data(repeating: 0, count: 16 - input.count % 16)
         var out = Data(count: padded.count)
         var outLength = 0
+        let outCapacity = out.count
         let status = key.withUnsafeBytes { keyPtr in
             iv.withUnsafeBytes { ivPtr in
                 padded.withUnsafeBytes { inPtr in
@@ -1472,7 +1473,7 @@ enum SevenZipAES {
                         CCCrypt(CCOperation(kCCDecrypt), CCAlgorithm(kCCAlgorithmAES),
                                 CCOptions(0), keyPtr.baseAddress, key.count,
                                 ivPtr.baseAddress, inPtr.baseAddress, padded.count,
-                                outPtr.baseAddress, out.count, &outLength)
+                                outPtr.baseAddress, outCapacity, &outLength)
                     }
                 }
             }
