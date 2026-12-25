@@ -110,12 +110,7 @@ struct FolderView: View {
             ForEach(filteredEntries) { entry in
                 entryCell(entry)
             }
-            .onDelete { offsets in
-                for index in offsets {
-                    try? FileManager.default.removeItem(at: entries[index].url)
-                }
-                reload()
-            }
+            .onDelete(perform: deleteEntries)
         }
         .navigationTitle(title)
         .toolbar {
@@ -235,6 +230,13 @@ struct FolderView: View {
             }
         }
         .onAppear { reload() }
+    }
+
+    func deleteEntries(_ offsets: IndexSet) {
+        for index in offsets {
+            try? FileManager.default.removeItem(at: entries[index].url)
+        }
+        reload()
     }
 
     var filteredEntries: [FileEntry] {
