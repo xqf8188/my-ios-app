@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 import QuickLook
 import Network
 import Compression
+import PhotosUI
 
 // FileBox 文件管家 v1：干净重写的同类文件管理 app
 // 文件浏览 / 导入 / 新建文件夹 / 重命名 / 删除 / 分享 / 预览 /
@@ -95,6 +96,8 @@ struct FolderView: View {
     @State private var searchText = ""
     @State private var sortByName = true
     @State private var showScanner = false
+    @State private var photoItems: [PhotosPickerItem] = []
+    @State private var showPhotoPicker = false
     @State private var message = ""
     @State private var busy = false
 
@@ -137,6 +140,14 @@ struct FolderView: View {
                     Button { showNewFolder = true } label: { Label("新建文件夹", systemImage: "folder.badge.plus") }
                     Button { showDownload = true } label: { Label("从网址下载", systemImage: "arrow.down.circle") }
                     Button { showScanner = true } label: { Label("扫二维码", systemImage: "qrcode.viewfinder") }
+                    Button { showPhotoPicker = true } label: { Label("从相册导入", systemImage: "photo.on.rectangle") }
+                    if FileClipboard.url != nil {
+                        Button { pasteFile() } label: { Label("粘贴到这里", systemImage: "doc.on.clipboard") }
+                    }
+                    Button {
+                        message = ConvertTools.mergePDFs(in: dir) ? "PDF 已合并" : "当前文件夹里 PDF 不足 2 个"
+                        reload()
+                    } label: { Label("合并本文件夹 PDF", systemImage: "doc.on.doc") }
                     Button {
                         sortByName.toggle()
                         reload()
@@ -219,6 +230,10 @@ struct FolderView: View {
                 }
             }
         }
+        .photosPicker(isPresented: $showPhotoPicker, selection: $photoItems, matching: .any(of: [.images, .videos]))
+        .onChange(of: photoItems) { _, items in
+            Task { await importPhotos(items) }
+        }
         .searchable(text: $searchText, prompt: "搜索文件")
         .alert("提示", isPresented: Binding(
             get: { !message.isEmpty },
@@ -271,6 +286,33 @@ struct FolderView: View {
             } label: { Label("保存到相册", systemImage: "photo") }
         }
         Button {
+            FileClipboard.url = entry.url
+            FileClipboard.isMove = false
+            message = "已拷贝，去目标文件夹粘贴"
+        } label: { Label("拷贝", systemImage: "doc.on.doc") }
+        Button {
+            FileClipboard.url = entry.url
+            FileClipboard.isMove = true
+            message = "已剪切，去目标文件夹粘贴"
+        } label: { Label("移动", systemImage: "scissors") }
+        if ["jpg", "jpeg", "png", "heic", "webp", "bmp", "tiff"].contains(entry.url.pathExtension.lowercased()) {
+            Menu {
+                Button("转为 JPG") { convert(entry, "jpg") }
+                Button("转为 PNG") { convert(entry, "png") }
+                Button("转为 HEIC") { convert(entry, "heic") }
+            } label: { Label("图片转换", systemImage: "photo.badge.arrow.down") }
+        }
+        if entry.url.pathExtension.lowercased() == "pdf" {
+            Button {
+                message = ConvertTools.pdfPagesToImages(entry.url) ? "已按页导出为图片" : "导出失败"
+                reload()
+            } label: { Label("按页导出为图片", systemImage: "photo.stack") }
+            Button {
+                message = ConvertTools.splitPDF(entry.url) ? "PDF 已分割" : "分割失败，页数不足"
+                reload()
+            } label: { Label("分割 PDF", systemImage: "scissors") }
+        }
+        Button {
             renameText = entry.name
             renameTarget = entry
         } label: { Label("重命名", systemImage: "pencil") }
@@ -278,6 +320,45 @@ struct FolderView: View {
             try? FileManager.default.removeItem(at: entry.url)
             reload()
         } label: { Label("删除", systemImage: "trash") }
+    }
+
+    func pasteFile() {
+        guard let source = FileClipboard.url else { return }
+        let dest = FileStore.uniqueURL(in: dir, name: source.lastPathComponent)
+        do {
+            if FileClipboard.isMove {
+                try FileManager.default.moveItem(at: source, to: dest)
+                FileClipboard.url = nil
+            } else {
+                try FileManager.default.copyItem(at: source, to: dest)
+            }
+            reload()
+        } catch {
+            message = "粘贴失败：\(error.localizedDescription)"
+        }
+    }
+
+    func convert(_ entry: FileEntry, _ format: String) {
+        let qualityText = UserDefaults.standard.string(forKey: "imageConvertQuality") ?? "50%"
+        let quality = (Double(qualityText.replacingOccurrences(of: "%", with: "")) ?? 50) / 100
+        if ConvertTools.convertImage(entry.url, to: format, quality: quality) != nil {
+            message = "图片已转换"
+            reload()
+        } else {
+            message = "图片转换失败"
+        }
+    }
+
+    func importPhotos(_ items: [PhotosPickerItem]) async {
+        for item in items {
+            if let data = try? await item.loadTransferable(type: Data.self) {
+                let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
+                let dest = FileStore.uniqueURL(in: dir, name: "相册导入.\(ext)")
+                try? data.write(to: dest)
+            }
+        }
+        photoItems = []
+        reload()
     }
 
     func reload() {
