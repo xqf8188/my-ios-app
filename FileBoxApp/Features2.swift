@@ -21,7 +21,7 @@ enum ArchiveExtractor {
             case "7z":
                 let data = try Data(contentsOf: file)
                 let entries = try SevenZipContainer.open(container: data)
-                return write(entries: entries.map { ($0.info.name, $0.data, $0.info.isDirectory) }, to: destDir)
+                return write(entries: entries.map { ($0.info.name, $0.data, $0.info.name.hasSuffix("/")) }, to: destDir)
             case "tar":
                 let data = try Data(contentsOf: file)
                 let entries = try TarContainer.open(container: data)
