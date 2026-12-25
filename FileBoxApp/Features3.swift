@@ -75,6 +75,7 @@ struct GuideView: View {
     @State private var showImporter = false
     @State private var importIsFolder = false
     @State private var mounted: [MountedFolder] = []
+    @State private var showMountPicker = false
     @State private var showPhotoPicker = false
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showNewFolder = false
@@ -137,6 +138,17 @@ struct GuideView: View {
             }
             .sheet(item: $previewURL) { url in
                 PreviewSheet(url: url)
+            }
+            .sheet(isPresented: $showMountPicker) {
+                FolderPicker { url in
+                    if MountedFolders.add(url) {
+                        mounted = MountedFolders.load()
+                        segment = 1
+                        importMessage = "已挂载「\(url.lastPathComponent)」，在外部数据里打开"
+                    } else {
+                        importMessage = "挂载失败，这个文件夹拿不到长期访问权限"
+                    }
+                }
             }
             .sheet(isPresented: $showScanner) {
                 QRScannerView { code in
@@ -210,8 +222,7 @@ struct GuideView: View {
                     Label("合并本文件夹 PDF", systemImage: "doc.on.doc")
                 }
                 EditMenuExtras {
-                    importIsFolder = true
-                    showImporter = true
+                    showMountPicker = true
                 }
             } label: {
                 Text("编辑")
@@ -309,8 +320,7 @@ struct GuideView: View {
                     mounted = MountedFolders.load()
                 }
                 Button {
-                    importIsFolder = true
-                    showImporter = true
+                    showMountPicker = true
                 } label: {
                     Label("挂载系统文件夹", systemImage: "folder.badge.plus")
                 }
@@ -490,6 +500,7 @@ struct ShuGuideBackground: View {
 
 struct CategoryListView: View {
     let category: FileCategory
+    @ObservedObject private var settings = FileViewSettingsStore.shared
     @State private var files: [URL] = []
     @State private var previewURL: URL?
     @State private var shareURL: URL?
@@ -559,6 +570,8 @@ struct CategoryListView: View {
         } message: { Text(message) }
         .overlay { if busy { ProgressView("处理中…").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)) } }
         .onAppear { files = Categories.files(for: category) }
+        .onChange(of: settings.sortField) { _, _ in files = Categories.files(for: category) }
+        .onChange(of: settings.sortAscending) { _, _ in files = Categories.files(for: category) }
     }
 
     var listBody: some View {
@@ -633,6 +646,8 @@ struct CategoryListView: View {
         } message: { Text(message) }
         .overlay { if busy { ProgressView("处理中…").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)) } }
         .onAppear { files = Categories.files(for: category) }
+        .onChange(of: settings.sortField) { _, _ in files = Categories.files(for: category) }
+        .onChange(of: settings.sortAscending) { _, _ in files = Categories.files(for: category) }
     }
 
     func extract(_ url: URL, password: String?) async {

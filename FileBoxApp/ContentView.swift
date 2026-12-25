@@ -108,6 +108,7 @@ struct ContentView: View {
 struct FolderView: View {
     let dir: URL
     let title: String
+    @ObservedObject private var settings = FileViewSettingsStore.shared
     @State private var entries: [FileEntry] = []
     @State private var importing = false
     @State private var showNewFolder = false
@@ -236,6 +237,10 @@ struct FolderView: View {
             }
         }
         .onAppear { reload() }
+        .onChange(of: settings.sortField) { _, _ in reload() }
+        .onChange(of: settings.sortAscending) { _, _ in reload() }
+        .onChange(of: settings.foldersFirst) { _, _ in reload() }
+        .onChange(of: settings.showHidden) { _, _ in reload() }
     }
 
     var fileList: some View {

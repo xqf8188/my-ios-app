@@ -1,23 +1,41 @@
 import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
 
 // MARK: - 文件视图设置（编辑菜单：排序/列表图标/文件夹置顶/显示隐藏文件）
 
+final class FileViewSettingsStore: ObservableObject {
+    static let shared = FileViewSettingsStore()
+    @Published var sortField: String {
+        didSet { UserDefaults.standard.set(sortField, forKey: "sortField") }
+    }
+    @Published var sortAscending: Bool {
+        didSet { UserDefaults.standard.set(sortAscending, forKey: "sortAscending") }
+    }
+    @Published var foldersFirst: Bool {
+        didSet { UserDefaults.standard.set(foldersFirst, forKey: "foldersFirst") }
+    }
+    @Published var showHidden: Bool {
+        didSet { UserDefaults.standard.set(showHidden, forKey: "showHidden") }
+    }
+    @Published var viewMode: String {
+        didSet { UserDefaults.standard.set(viewMode, forKey: "viewMode") }
+    }
+    private init() {
+        sortField = UserDefaults.standard.string(forKey: "sortField") ?? "name"
+        sortAscending = (UserDefaults.standard.object(forKey: "sortAscending") as? Bool) ?? true
+        foldersFirst = (UserDefaults.standard.object(forKey: "foldersFirst") as? Bool) ?? true
+        showHidden = (UserDefaults.standard.object(forKey: "showHidden") as? Bool) ?? false
+        viewMode = UserDefaults.standard.string(forKey: "viewMode") ?? "list"
+    }
+}
+
 enum FileViewSettings {
-    static var sortField: String {
-        UserDefaults.standard.string(forKey: "sortField") ?? "name"
-    }
-    static var sortAscending: Bool {
-        (UserDefaults.standard.object(forKey: "sortAscending") as? Bool) ?? true
-    }
-    static var foldersFirst: Bool {
-        (UserDefaults.standard.object(forKey: "foldersFirst") as? Bool) ?? true
-    }
-    static var showHidden: Bool {
-        (UserDefaults.standard.object(forKey: "showHidden") as? Bool) ?? false
-    }
-    static var gridMode: Bool {
-        UserDefaults.standard.string(forKey: "viewMode") == "grid"
-    }
+    static var sortField: String { FileViewSettingsStore.shared.sortField }
+    static var sortAscending: Bool { FileViewSettingsStore.shared.sortAscending }
+    static var foldersFirst: Bool { FileViewSettingsStore.shared.foldersFirst }
+    static var showHidden: Bool { FileViewSettingsStore.shared.showHidden }
+    static var gridMode: Bool { FileViewSettingsStore.shared.viewMode == "grid" }
 
     static func sorted(_ entries: [FileEntry]) -> [FileEntry] {
         entries.sorted { a, b in
@@ -60,11 +78,12 @@ enum FileViewSettings {
 // 编辑菜单下半部分：排序（名称/创建日期/修改日期/大小/类型，点已选切换升降序）、
 // 列表/图标、文件夹置顶、显示隐藏文件、挂载系统文件夹
 struct EditMenuExtras: View {
-    @AppStorage("sortField") private var sortField = "name"
-    @AppStorage("sortAscending") private var sortAscending = true
-    @AppStorage("viewMode") private var viewMode = "list"
-    @AppStorage("foldersFirst") private var foldersFirst = true
-    @AppStorage("showHidden") private var showHidden = false
+    @ObservedObject private var settings = FileViewSettingsStore.shared
+    private var sortField: String { settings.sortField }
+    private var sortAscending: Bool { settings.sortAscending }
+    private var viewMode: String { settings.viewMode }
+    private var foldersFirst: Bool { settings.foldersFirst }
+    private var showHidden: Bool { settings.showHidden }
     var onMount: () -> Void
 
     let fields: [(String, String)] = [
@@ -78,10 +97,10 @@ struct EditMenuExtras: View {
             ForEach(fields, id: \.0) { field in
                 Button {
                     if sortField == field.0 {
-                        sortAscending.toggle()
+                        settings.sortAscending.toggle()
                     } else {
-                        sortField = field.0
-                        sortAscending = true
+                        settings.sortField = field.0
+                        settings.sortAscending = true
                     }
                 } label: {
                     if sortField == field.0 {
@@ -94,14 +113,14 @@ struct EditMenuExtras: View {
         } label: {
             Label("排序", systemImage: "arrow.up.arrow.down")
         }
-        Button { viewMode = "list" } label: {
+        Button { settings.viewMode = "list" } label: {
             if viewMode == "list" {
                 Label("列表", systemImage: "checkmark")
             } else {
                 Label("列表", systemImage: "list.bullet")
             }
         }
-        Button { viewMode = "grid" } label: {
+        Button { settings.viewMode = "grid" } label: {
             if viewMode == "grid" {
                 Label("图标", systemImage: "checkmark")
             } else {
@@ -109,14 +128,14 @@ struct EditMenuExtras: View {
             }
         }
         Divider()
-        Button { foldersFirst.toggle() } label: {
+        Button { settings.foldersFirst.toggle() } label: {
             if foldersFirst {
                 Label("文件夹置顶", systemImage: "checkmark")
             } else {
                 Label("文件夹置顶", systemImage: "folder")
             }
         }
-        Button { showHidden.toggle() } label: {
+        Button { settings.showHidden.toggle() } label: {
             if showHidden {
                 Label("显示隐藏文件", systemImage: "checkmark")
             } else {
@@ -208,5 +227,35 @@ struct FileGridCell: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
         .contentShape(Rectangle())
+    }
+}
+
+
+// 系统文件夹选择器（UIKit，选文件夹挂载，比 SwiftUI fileImporter 稳定）
+struct FolderPicker: UIViewControllerRepresentable {
+    var onPick: (URL) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
+        picker.delegate = context.coordinator
+        picker.allowsMultipleSelection = false
+        return picker
+    }
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let parent: FolderPicker
+        init(parent: FolderPicker) { self.parent = parent }
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            if let url = urls.first {
+                parent.onPick(url)
+            }
+            parent.dismiss()
+        }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            parent.dismiss()
+        }
     }
 }
