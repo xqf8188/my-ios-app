@@ -81,9 +81,9 @@ struct ContentView: View {
             GuideView()
                 .tabItem { Label("文件", systemImage: "folder.fill") }
             TransferView()
-                .tabItem { Label("共享", systemImage: "shippingbox") }
+                .tabItem { Label("共享", systemImage: "wifi") }
             DownloadView()
-                .tabItem { Label("下载", systemImage: "arrow.down.to.line") }
+                .tabItem { Label("下载", systemImage: "tray.and.arrow.down.fill") }
             MoreView()
                 .tabItem { Label("更多", systemImage: "ellipsis") }
         }
@@ -535,7 +535,9 @@ struct PreviewSheet: View {
     var body: some View {
         NavigationStack {
             Group {
-                if RichPreviewView.supports(url) {
+                if ArchiveEngine.isArchive(url) {
+                    ArchivePreviewView(url: url)
+                } else if RichPreviewView.supports(url) {
                     RichPreviewView(url: url)
                 } else {
                     PreviewView(url: url)

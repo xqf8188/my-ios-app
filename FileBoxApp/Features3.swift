@@ -77,85 +77,42 @@ struct GuideView: View {
     @State private var showNewFolder = false
     @State private var newFolderName = ""
     @State private var importMessage: String?
+    @State private var previewURL: URL?
+
+    // 原版分类符号（照图3：指南针/下载/相机/音符/胶片/文稿/扳手/电子书/Swift鸟/书脊/光盘）
+    func symbol(for name: String) -> String {
+        switch name {
+        case "最近导入": return "safari"
+        case "下载": return "arrow.down.circle"
+        case "图片": return "camera"
+        case "音频": return "music.note"
+        case "视频": return "film"
+        case "文稿": return "doc"
+        case "工具配置": return "wrench.and.screwdriver"
+        case "电子书": return "doc"
+        case "脚本配置": return "swift"
+        case "镜像文件": return "opticaldisc"
+        default: return "folder"
+        }
+    }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Picker("", selection: $segment) {
-                    Text("Shu").tag(0)
-                    Text("数据源").tag(1)
-                    Text("自定义").tag(2)
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal)
-                .padding(.vertical, 8)
-
-                if segment == 0 {
-                    List {
-                        NavigationLink {
-                            FolderView(dir: FileStore.documents, title: "全部文件")
-                        } label: {
-                            categoryRow(icon: "folder.fill", name: "全部文件",
-                                        count: counts["全部文件"] ?? 0)
-                        }
-                        ForEach(Categories.all) { category in
-                            NavigationLink {
-                                CategoryListView(category: category)
-                            } label: {
-                                categoryRow(icon: category.icon, name: category.name,
-                                            count: counts[category.name] ?? 0)
-                            }
-                        }
-                    }
-                    .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .liquidGlassBackground()
-                    .searchable(text: $searchText, prompt: "搜索文件名")
-                    .overlay {
-                        if !searchText.isEmpty {
-                            searchResults
-                        }
-                    }
+                header
+                searchBar
+                if !searchText.isEmpty {
+                    searchResults
+                } else if segment == 0 {
+                    categoryList
                 } else if segment == 1 {
-                    List {
-                        Section("数据源") {
-                            Label("本机文件", systemImage: "iphone")
-                            Label("局域网 Wi-Fi 传输", systemImage: "wifi")
-                            Label("WebDAV（待补）", systemImage: "server.rack")
-                                .foregroundStyle(.secondary)
-                            Label("iCloud 云盘（签名限制）", systemImage: "icloud")
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .liquidGlassBackground()
+                    externalList
                 } else {
-                    ContentUnavailableView("暂无自定义分组",
-                                           systemImage: "folder.badge.plus",
-                                           description: Text("自定义分组后面版本补。"))
+                    workspaceList
                 }
             }
-            .navigationTitle("指南")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button { showImporter = true } label: {
-                            Label("导入文件", systemImage: "doc.badge.plus")
-                        }
-                        Button { showPhotoPicker = true } label: {
-                            Label("从相册导入", systemImage: "photo.on.rectangle.angled")
-                        }
-                        Button { showNewFolder = true } label: {
-                            Label("新建文件夹", systemImage: "folder.badge.plus")
-                        }
-                    } label: {
-                        Image(systemName: "plus.circle.fill")
-                            .font(.title2)
-                    }
-                }
-            }
+            .background { ShuGuideBackground() }
+            .navigationBarHidden(true)
             .fileImporter(isPresented: $showImporter,
                           allowedContentTypes: [.item],
                           allowsMultipleSelection: true) { result in
@@ -166,6 +123,9 @@ struct GuideView: View {
                           matching: .any(of: [.images, .videos]))
             .onChange(of: photoItems) { _, items in
                 Task { await importPhotos(items) }
+            }
+            .sheet(item: $previewURL) { url in
+                PreviewSheet(url: url)
             }
             .alert("新建文件夹", isPresented: $showNewFolder) {
                 TextField("文件夹名称", text: $newFolderName)
@@ -183,38 +143,185 @@ struct GuideView: View {
         }
     }
 
+    // 顶栏照原版：指南 | Shu 文件/外部数据/工作区 分段 | + 编辑
+    var header: some View {
+        HStack(spacing: 10) {
+            Text("指南")
+                .font(.title3)
+                .foregroundStyle(.primary)
+            Picker("", selection: $segment) {
+                Text("Shu 文件").tag(0)
+                Text("外部数据").tag(1)
+                Text("工作区").tag(2)
+            }
+            .pickerStyle(.segmented)
+            .glassCard(cornerRadius: 10)
+            Menu {
+                Button { showImporter = true } label: {
+                    Label("导入文件", systemImage: "doc.badge.plus")
+                }
+                Button { showPhotoPicker = true } label: {
+                    Label("从相册导入", systemImage: "photo.on.rectangle.angled")
+                }
+                Button { showNewFolder = true } label: {
+                    Label("新建文件夹", systemImage: "folder.badge.plus")
+                }
+            } label: {
+                Image(systemName: "plus.circle.fill")
+                    .font(.title3)
+            }
+            Menu {
+                Button { showImporter = true } label: {
+                    Label("导入文件", systemImage: "doc.badge.plus")
+                }
+                Button { showPhotoPicker = true } label: {
+                    Label("从相册导入", systemImage: "photo.on.rectangle.angled")
+                }
+                Button { showNewFolder = true } label: {
+                    Label("新建文件夹", systemImage: "folder.badge.plus")
+                }
+                Button { refreshCounts() } label: {
+                    Label("刷新数量", systemImage: "arrow.clockwise")
+                }
+            } label: {
+                Text("编辑")
+                    .font(.title3)
+                    .foregroundStyle(.primary)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 8)
+        .padding(.bottom, 10)
+    }
+
+    var searchBar: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+            TextField("文件名", text: $searchText)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if !searchText.isEmpty {
+                Button { searchText = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 40)
+        .background(Color.primary.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+        .glassCard(cornerRadius: 10)
+        .padding(.horizontal, 14)
+        .padding(.bottom, 8)
+    }
+
+    var categoryList: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                NavigationLink {
+                    FolderView(dir: FileStore.documents, title: "全部文件")
+                } label: {
+                    categoryRow(name: "全部文件", count: counts["全部文件"] ?? 0)
+                }
+                .buttonStyle(.plain)
+                rowDivider
+                ForEach(Categories.all) { category in
+                    NavigationLink {
+                        CategoryListView(category: category)
+                    } label: {
+                        categoryRow(name: category.name, count: counts[category.name] ?? 0)
+                    }
+                    .buttonStyle(.plain)
+                    rowDivider
+                }
+            }
+            .padding(.horizontal, 14)
+        }
+    }
+
+    var rowDivider: some View {
+        Divider().padding(.leading, 80)
+    }
+
+    func categoryRow(name: String, count: Int) -> some View {
+        HStack(spacing: 16) {
+            ShuFolderIcon(symbol: symbol(for: name), books: name == "压缩文档")
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name)
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                Text("\(count) 项")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+    }
+
+    var externalList: some View {
+        List {
+            Section("外部数据") {
+                Label("本机文件", systemImage: "iphone")
+                Label("局域网 Wi-Fi 传输", systemImage: "wifi")
+                Label("WebDAV（待补）", systemImage: "server.rack")
+                    .foregroundStyle(.secondary)
+                Label("iCloud 云盘（签名限制）", systemImage: "icloud")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+    }
+
+    var workspaceList: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                NavigationLink {
+                    FolderView(dir: FileStore.documents, title: "工作区")
+                } label: {
+                    categoryRow(name: "全部文件", count: counts["全部文件"] ?? 0)
+                }
+                .buttonStyle(.plain)
+                rowDivider
+                HStack(spacing: 16) {
+                    ShuFolderIcon(symbol: "folder.badge.plus")
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("自定义分组").foregroundStyle(.primary)
+                        Text("暂无，后面版本补").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                .padding(.vertical, 10)
+                rowDivider
+            }
+            .padding(.horizontal, 14)
+        }
+    }
+
     var searchResults: some View {
         let matches = Categories.allFiles().filter {
             $0.lastPathComponent.localizedCaseInsensitiveContains(searchText)
         }
         return List(matches, id: \.path) { url in
-            HStack {
-                Image(systemName: FileEntry(url: url).icon).foregroundStyle(.blue)
-                VStack(alignment: .leading) {
-                    Text(url.lastPathComponent).lineLimit(1)
-                    Text(FileEntry(url: url).subtitleText)
-                        .font(.caption).foregroundStyle(.secondary)
+            Button { previewURL = url } label: {
+                HStack {
+                    Image(systemName: FileEntry(url: url).icon).foregroundStyle(.blue)
+                    VStack(alignment: .leading) {
+                        Text(url.lastPathComponent).lineLimit(1)
+                        Text(FileEntry(url: url).subtitleText)
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .listRowBackground(Color.clear)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .liquidGlassBackground()
-        .liquidGlassBackground()
-    }
-
-    func categoryRow(icon: String, name: String, count: Int) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.title2)
-                .foregroundStyle(.blue)
-                .frame(width: 36, height: 30)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name)
-                Text("\(count) 项").font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        .padding(.vertical, 2)
     }
 
     func importFiles(_ result: Result<[URL], Error>) {
@@ -281,6 +388,24 @@ struct GuideView: View {
         counts = result
     }
 }
+
+// 指南页背景：原版纯黑底 + 液态玻璃光晕保留
+struct ShuGuideBackground: View {
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        ZStack {
+            (scheme == .dark ? Color.black : Color(white: 0.97))
+            Circle().fill(Color.blue.opacity(scheme == .dark ? 0.22 : 0.18))
+                .frame(width: 320, height: 320).blur(radius: 80)
+                .offset(x: -130, y: -280)
+            Circle().fill(Color.purple.opacity(scheme == .dark ? 0.18 : 0.14))
+                .frame(width: 300, height: 300).blur(radius: 90)
+                .offset(x: 150, y: 60)
+        }
+        .ignoresSafeArea()
+    }
+}
+
 
 struct CategoryListView: View {
     let category: FileCategory
