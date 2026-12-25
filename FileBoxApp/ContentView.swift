@@ -102,6 +102,10 @@ struct FolderView: View {
     @State private var busy = false
 
     var body: some View {
+        AnyView(fileList)
+    }
+
+    var fileList: some View {
         List {
             if entries.isEmpty {
                 Text("这里是空的。点右上角 + 导入文件，或用 Wi-Fi 传输从电脑传进来。")
