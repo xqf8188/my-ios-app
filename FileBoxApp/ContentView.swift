@@ -91,6 +91,10 @@ struct FolderView: View {
     @State private var renameText = ""
     @State private var previewURL: URL?
     @State private var shareURL: URL?
+    @State private var infoURL: URL?
+    @State private var searchText = ""
+    @State private var sortByName = true
+    @State private var showScanner = false
     @State private var message = ""
     @State private var busy = false
 
@@ -100,7 +104,7 @@ struct FolderView: View {
                 Text("这里是空的。点右上角 + 导入文件，或用 Wi-Fi 传输从电脑传进来。")
                     .foregroundStyle(.secondary)
             }
-            ForEach(entries) { entry in
+            ForEach(entries.filter { searchText.isEmpty || $0.name.localizedCaseInsensitiveContains(searchText) }) { entry in
                 if entry.isDirectory {
                     NavigationLink {
                         FolderView(dir: entry.url, title: entry.name)
@@ -132,6 +136,11 @@ struct FolderView: View {
                     Button { importing = true } label: { Label("导入文件", systemImage: "square.and.arrow.down") }
                     Button { showNewFolder = true } label: { Label("新建文件夹", systemImage: "folder.badge.plus") }
                     Button { showDownload = true } label: { Label("从网址下载", systemImage: "arrow.down.circle") }
+                    Button { showScanner = true } label: { Label("扫二维码", systemImage: "qrcode.viewfinder") }
+                    Button {
+                        sortByName.toggle()
+                        reload()
+                    } label: { Label(sortByName ? "按时间排序" : "按名称排序", systemImage: "arrow.up.arrow.down") }
                 } label: {
                     Image(systemName: "plus.circle.fill").font(.title3)
                 }
@@ -197,6 +206,27 @@ struct FolderView: View {
         .sheet(item: $shareURL) { url in
             ShareSheet(url: url)
         }
+        .sheet(item: $infoURL) { url in
+            FileInfoView(url: url)
+        }
+        .sheet(isPresented: $showScanner) {
+            QRScannerView { code in
+                if code.hasPrefix("http") {
+                    downloadURL = code
+                    showDownload = true
+                } else {
+                    message = code
+                }
+            }
+        }
+        .searchable(text: $searchText, prompt: "搜索文件")
+        .alert("提示", isPresented: Binding(
+            get: { !message.isEmpty },
+            set: { if !$0 { message = "" } })) {
+            Button("好的", role: .cancel) { message = "" }
+        } message: {
+            Text(message)
+        }
         .overlay {
             if busy {
                 ProgressView("处理中…")
@@ -227,10 +257,18 @@ struct FolderView: View {
             Button { previewURL = entry.url } label: { Label("预览", systemImage: "eye") }
         }
         Button { shareURL = entry.url } label: { Label("分享 / 导出", systemImage: "square.and.arrow.up") }
-        if entry.url.pathExtension.lowercased() == "zip" {
+        if ["zip", "rar", "7z", "tar", "gz", "gzip", "tgz", "xz", "bz2"].contains(entry.url.pathExtension.lowercased()) {
             Button { Task { await unzip(entry) } } label: { Label("解压到这里", systemImage: "doc.zipper") }
         } else {
             Button { Task { await zip(entry) } } label: { Label("压缩为 zip", systemImage: "archivebox") }
+        }
+        Button { infoURL = entry.url } label: { Label("文件信息", systemImage: "info.circle") }
+        if ["jpg", "jpeg", "png", "gif", "heic", "mp4", "mov"].contains(entry.url.pathExtension.lowercased()) {
+            Button {
+                PhotoSaver.save(entry.url) { ok in
+                    message = ok ? "已保存到相册" : "保存到相册失败，请检查相册权限"
+                }
+            } label: { Label("保存到相册", systemImage: "photo") }
         }
         Button {
             renameText = entry.name
@@ -242,7 +280,17 @@ struct FolderView: View {
         } label: { Label("删除", systemImage: "trash") }
     }
 
-    func reload() { entries = FileStore.list(dir) }
+    func reload() {
+        var list = FileStore.list(dir)
+        if !sortByName {
+            list.sort { a, b in
+                let da = (try? a.url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                let db = (try? b.url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                return da > db
+            }
+        }
+        entries = list
+    }
 
     func download() async {
         let text = downloadURL.trimmingCharacters(in: .whitespaces)
@@ -278,9 +326,9 @@ struct FolderView: View {
         let base = entry.url.deletingPathExtension().lastPathComponent
         let dest = FileStore.uniqueURL(in: dir, name: base)
         let ok = await Task.detached(priority: .userInitiated) {
-            ZipArchive.extract(entry.url, to: dest)
+            ArchiveExtractor.extract(entry.url, to: dest)
         }.value
-        if ok { reload() } else { message = "解压失败，这个 zip 可能用了不支持的压缩方式" }
+        if ok { reload() } else { message = "解压失败，可能用了不支持的压缩方式或有密码" }
     }
 }
 

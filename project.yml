@@ -3,6 +3,13 @@ options:
   bundleIdPrefix: com.weikanshijie
   deploymentTarget:
     iOS: "18.0"
+packages:
+  SWCompression:
+    url: https://github.com/tsolomko/SWCompression
+    from: 4.8.0
+  UnrarKit:
+    url: https://github.com/abbeycode/UnrarKit
+    branch: v2.11
 targets:
   MyApp:
     type: application
@@ -28,6 +35,9 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - FileBoxApp
+    dependencies:
+      - package: SWCompression
+      - package: UnrarKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.weikanshijie.filebox
@@ -42,6 +52,9 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: 用于局域网 Wi-Fi 传输文件
+        INFOPLIST_KEY_NSCameraUsageDescription: 扫描二维码
+        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: 从相册导入照片和视频
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: 保存图片和视频到相册
         INFOPLIST_KEY_UIFileSharingEnabled: YES
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
 schemes:
