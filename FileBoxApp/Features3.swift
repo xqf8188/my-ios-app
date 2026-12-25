@@ -1,0 +1,601 @@
+import SwiftUI
+import UIKit
+
+// MARK: - 分类（照原版排版：指南页分类列表）
+
+struct FileCategory: Identifiable {
+    let name: String
+    let icon: String
+    let extensions: Set<String>
+    var id: String { name }
+}
+
+enum Categories {
+    static let all: [FileCategory] = [
+        FileCategory(name: "最近导入", icon: "tray.and.arrow.down.fill", extensions: []),
+        FileCategory(name: "下载", icon: "arrow.down.circle.fill", extensions: []),
+        FileCategory(name: "图片", icon: "photo.fill",
+                     extensions: ["jpg", "jpeg", "png", "gif", "heic", "heics", "webp", "bmp", "tiff", "svg", "ico", "psd"]),
+        FileCategory(name: "音频", icon: "music.note",
+                     extensions: ["mp3", "m4a", "wav", "flac", "aac", "ogg", "aiff"]),
+        FileCategory(name: "视频", icon: "film.fill",
+                     extensions: ["mp4", "mov", "mkv", "avi", "webm", "m4v"]),
+        FileCategory(name: "文稿", icon: "doc.fill",
+                     extensions: ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "rtf", "pages", "numbers", "key"]),
+        FileCategory(name: "工具配置", icon: "wrench.and.screwdriver.fill",
+                     extensions: ["conf", "cfg", "ini", "yaml", "yml", "toml", "plist"]),
+        FileCategory(name: "电子书", icon: "book.fill",
+                     extensions: ["epub", "mobi", "azw", "azw3", "fb2", "chm"]),
+        FileCategory(name: "脚本配置", icon: "chevron.left.forwardslash.chevron.right",
+                     extensions: ["js", "py", "sh", "lua", "json", "xml", "html", "css", "swift", "dart"]),
+        FileCategory(name: "压缩文档", icon: "archivebox.fill",
+                     extensions: ["zip", "rar", "7z", "tar", "gz", "xz", "bz2", "tgz", "zst", "br"]),
+        FileCategory(name: "镜像文件", icon: "opticaldiscdrive.fill",
+                     extensions: ["iso", "dmg", "img", "vmdk", "qcow2"]),
+    ]
+
+    static func allFiles() -> [URL] {
+        var result: [URL] = []
+        let fm = FileManager.default
+        if let enumerator = fm.enumerator(at: FileStore.documents,
+                                          includingPropertiesForKeys: [.isRegularFileKey]) {
+            for case let file as URL in enumerator {
+                let isFile = (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) ?? false
+                if isFile { result.append(file) }
+            }
+        }
+        return result
+    }
+
+    static func files(for category: FileCategory) -> [URL] {
+        let files = allFiles()
+        switch category.name {
+        case "最近导入":
+            return files.sorted {
+                let da = (try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
+                let db = (try? $1.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
+                return da > db
+            }
+        case "下载":
+            let dir = FileStore.documents.appendingPathComponent("下载")
+            return files.filter { $0.path.hasPrefix(dir.path) }
+        default:
+            return files.filter { category.extensions.contains($0.pathExtension.lowercased()) }
+        }
+    }
+}
+
+struct GuideView: View {
+    @State private var segment = 0
+    @State private var searchText = ""
+    @State private var counts: [String: Int] = [:]
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                Picker("", selection: $segment) {
+                    Text("文件管家").tag(0)
+                    Text("数据源").tag(1)
+                    Text("自定义").tag(2)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+
+                if segment == 0 {
+                    List {
+                        NavigationLink {
+                            FolderView(dir: FileStore.documents, title: "全部文件")
+                        } label: {
+                            categoryRow(icon: "folder.fill", name: "全部文件",
+                                        count: counts["全部文件"] ?? 0)
+                        }
+                        ForEach(Categories.all) { category in
+                            NavigationLink {
+                                CategoryListView(category: category)
+                            } label: {
+                                categoryRow(icon: category.icon, name: category.name,
+                                            count: counts[category.name] ?? 0)
+                            }
+                        }
+                    }
+                    .listStyle(.plain)
+                    .searchable(text: $searchText, prompt: "搜索文件名")
+                    .overlay {
+                        if !searchText.isEmpty {
+                            searchResults
+                        }
+                    }
+                } else if segment == 1 {
+                    List {
+                        Section("数据源") {
+                            Label("本机文件", systemImage: "iphone")
+                            Label("局域网 Wi-Fi 传输", systemImage: "wifi")
+                            Label("WebDAV（待补）", systemImage: "server.rack")
+                                .foregroundStyle(.secondary)
+                            Label("iCloud 云盘（签名限制）", systemImage: "icloud")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .listStyle(.plain)
+                } else {
+                    ContentUnavailableView("暂无自定义分组",
+                                           systemImage: "folder.badge.plus",
+                                           description: Text("自定义分组后面版本补。"))
+                }
+            }
+            .navigationTitle("指南")
+            .navigationBarTitleDisplayMode(.inline)
+            .onAppear { refreshCounts() }
+        }
+    }
+
+    var searchResults: some View {
+        let matches = Categories.allFiles().filter {
+            $0.lastPathComponent.localizedCaseInsensitiveContains(searchText)
+        }
+        return List(matches, id: \.path) { url in
+            HStack {
+                Image(systemName: FileEntry(url: url).icon).foregroundStyle(.blue)
+                VStack(alignment: .leading) {
+                    Text(url.lastPathComponent).lineLimit(1)
+                    Text(FileEntry(url: url).sizeText)
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .listStyle(.plain)
+        .background(Color(.systemBackground))
+    }
+
+    func categoryRow(icon: String, name: String, count: Int) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.title2)
+                .foregroundStyle(.blue)
+                .frame(width: 36, height: 30)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                Text("\(count) 项").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    func refreshCounts() {
+        var result: [String: Int] = ["全部文件": Categories.allFiles().count]
+        for category in Categories.all {
+            result[category.name] = Categories.files(for: category).count
+        }
+        counts = result
+    }
+}
+
+struct CategoryListView: View {
+    let category: FileCategory
+    @State private var files: [URL] = []
+    @State private var previewURL: URL?
+    @State private var shareURL: URL?
+
+    var body: some View {
+        List {
+            if files.isEmpty {
+                Text("暂无文件").foregroundStyle(.secondary)
+            }
+            ForEach(files, id: \.path) { url in
+                Button { previewURL = url } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: FileEntry(url: url).icon)
+                            .foregroundStyle(.blue).frame(width: 28)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(url.lastPathComponent).lineLimit(1)
+                            Text(FileEntry(url: url).sizeText)
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .contextMenu {
+                    Button { previewURL = url } label: { Label("预览", systemImage: "eye") }
+                    Button { shareURL = url } label: { Label("分享 / 导出", systemImage: "square.and.arrow.up") }
+                    Button(role: .destructive) {
+                        try? FileManager.default.removeItem(at: url)
+                        files = Categories.files(for: category)
+                    } label: { Label("删除", systemImage: "trash") }
+                }
+            }
+        }
+        .listStyle(.plain)
+        .navigationTitle(category.name)
+        .sheet(item: $previewURL) { url in PreviewView(url: url) }
+        .sheet(item: $shareURL) { url in ShareSheet(url: url) }
+        .onAppear { files = Categories.files(for: category) }
+    }
+}
+
+// MARK: - 下载管理（照原版排版：活动任务 / 未完成，菜单五项）
+
+struct DownloadItem: Identifiable, Codable {
+    var id = UUID()
+    var urlString: String
+    var filename: String
+    var state: String = "等待中" // 下载中 / 已暂停 / 已完成 / 失败
+    var progress: Double = 0
+    var resumeData: Data?
+}
+
+final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDelegate {
+    static let shared = DownloadManager()
+    @Published var items: [DownloadItem] = []
+    private var tasks: [UUID: URLSessionDownloadTask] = [:]
+    private lazy var session: URLSession = {
+        URLSession(configuration: .default, delegate: self, delegateQueue: nil)
+    }()
+    private var storeURL: URL {
+        FileStore.documents.appendingPathComponent(".downloads.json")
+    }
+
+    override init() {
+        super.init()
+        if let data = try? Data(contentsOf: storeURL),
+           let saved = try? JSONDecoder().decode([DownloadItem].self, from: data) {
+            items = saved.map {
+                var item = $0
+                if item.state == "下载中" { item.state = "已暂停" }
+                return item
+            }
+        }
+    }
+
+    func save() {
+        if let data = try? JSONEncoder().encode(items) {
+            try? data.write(to: storeURL)
+        }
+    }
+
+    func add(urlString: String) {
+        let text = urlString.trimmingCharacters(in: .whitespaces)
+        guard let url = URL(string: text), url.scheme?.hasPrefix("http") == true else { return }
+        var name = url.lastPathComponent.removingPercentEncoding ?? url.lastPathComponent
+        if name.isEmpty { name = "download" }
+        let item = DownloadItem(urlString: text, filename: name)
+        items.insert(item, at: 0)
+        save()
+        start(item.id)
+    }
+
+    func start(_ id: UUID) {
+        guard let index = items.firstIndex(where: { $0.id == id }),
+              let url = URL(string: items[index].urlString) else { return }
+        let task: URLSessionDownloadTask
+        if let resume = items[index].resumeData {
+            task = session.downloadTask(withResumeData: resume)
+            items[index].resumeData = nil
+        } else {
+            task = session.downloadTask(with: url)
+        }
+        task.taskDescription = id.uuidString
+        tasks[id] = task
+        items[index].state = "下载中"
+        save()
+        task.resume()
+    }
+
+    func pause(_ id: UUID) {
+        tasks[id]?.cancel(byProducingResumeData: { [weak self] data in
+            DispatchQueue.main.async {
+                guard let self, let index = self.items.firstIndex(where: { $0.id == id }) else { return }
+                self.items[index].resumeData = data
+                self.items[index].state = "已暂停"
+                self.save()
+            }
+        })
+        tasks[id] = nil
+    }
+
+    func startAll() {
+        for item in items where item.state != "已完成" && item.state != "下载中" {
+            start(item.id)
+        }
+    }
+
+    func pauseAll() {
+        for item in items where item.state == "下载中" {
+            pause(item.id)
+        }
+    }
+
+    func clearAll() {
+        for item in items { tasks[item.id]?.cancel() }
+        tasks = [:]
+        items = []
+        save()
+    }
+
+    func remove(_ id: UUID) {
+        tasks[id]?.cancel()
+        tasks[id] = nil
+        items.removeAll { $0.id == id }
+        save()
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
+                    totalBytesExpectedToWrite: Int64) {
+        guard let desc = downloadTask.taskDescription,
+              let id = UUID(uuidString: desc),
+              totalBytesExpectedToWrite > 0 else { return }
+        let progress = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
+        DispatchQueue.main.async {
+            if let index = self.items.firstIndex(where: { $0.id == id }) {
+                self.items[index].progress = progress
+            }
+        }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didFinishDownloadingTo location: URL) {
+        guard let desc = downloadTask.taskDescription,
+              let id = UUID(uuidString: desc) else { return }
+        DispatchQueue.main.async {
+            guard let index = self.items.firstIndex(where: { $0.id == id }) else { return }
+            var name = downloadTask.response?.suggestedFilename ?? self.items[index].filename
+            if name.isEmpty { name = "download" }
+            let dir = FileStore.documents.appendingPathComponent("下载")
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let dest = FileStore.uniqueURL(in: dir, name: name)
+            try? FileManager.default.moveItem(at: location, to: dest)
+            self.items[index].filename = dest.lastPathComponent
+            self.items[index].state = "已完成"
+            self.items[index].progress = 1
+            self.tasks[id] = nil
+            self.save()
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let error,
+              let desc = task.taskDescription,
+              let id = UUID(uuidString: desc) else { return }
+        if (error as NSError).code == NSURLErrorCancelled { return }
+        DispatchQueue.main.async {
+            if let index = self.items.firstIndex(where: { $0.id == id }),
+               self.items[index].state == "下载中" {
+                self.items[index].state = "失败"
+                self.save()
+            }
+        }
+    }
+}
+
+struct DownloadView: View {
+    @ObservedObject private var manager = DownloadManager.shared
+    @AppStorage("clipboardDetect") private var clipboardDetect = true
+    @State private var showNew = false
+    @State private var newURL = ""
+    @State private var clipboardURL = ""
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("活动任务") {
+                    let active = manager.items.filter { $0.state == "下载中" }
+                    if active.isEmpty {
+                        Text("暂无下载任务").foregroundStyle(.secondary)
+                    }
+                    ForEach(active) { item in row(item) }
+                }
+                Section("未完成") {
+                    let pending = manager.items.filter { $0.state != "下载中" && $0.state != "已完成" }
+                    if pending.isEmpty {
+                        Text("暂无").foregroundStyle(.secondary)
+                    }
+                    ForEach(pending) { item in row(item) }
+                }
+                Section("已完成") {
+                    let done = manager.items.filter { $0.state == "已完成" }
+                    if done.isEmpty {
+                        Text("暂无").foregroundStyle(.secondary)
+                    }
+                    ForEach(done) { item in row(item) }
+                }
+            }
+            .listStyle(.plain)
+            .navigationTitle("下载")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button { showNew = true } label: { Label("新建下载", systemImage: "plus") }
+                        Button { manager.startAll() } label: { Label("全部开始", systemImage: "play") }
+                        Button { manager.pauseAll() } label: { Label("全部暂停", systemImage: "pause") }
+                        Button(role: .destructive) { manager.clearAll() } label: {
+                            Label("清空任务", systemImage: "trash")
+                        }
+                        Button {
+                            if let url = URL(string: newURL), url.scheme?.hasPrefix("http") == true {
+                                UIApplication.shared.open(url)
+                            } else {
+                                showNew = true
+                            }
+                        } label: { Label("打开链接", systemImage: "safari") }
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                }
+            }
+            .alert("新建下载", isPresented: $showNew) {
+                TextField("请输入 HTTP 链接", text: $newURL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("取消", role: .cancel) { newURL = "" }
+                Button("开始下载") {
+                    manager.add(urlString: newURL)
+                    newURL = ""
+                }
+            }
+            .onAppear {
+                if clipboardDetect,
+                   let text = UIPasteboard.general.string,
+                   text.hasPrefix("http"),
+                   !manager.items.contains(where: { $0.urlString == text }) {
+                    clipboardURL = text
+                    newURL = text
+                }
+            }
+            .alert("剪贴板中的链接", isPresented: Binding(
+                get: { !clipboardURL.isEmpty },
+                set: { if !$0 { clipboardURL = "" } })) {
+                Button("取消", role: .cancel) { clipboardURL = "" }
+                Button("下载") {
+                    manager.add(urlString: clipboardURL)
+                    clipboardURL = ""
+                }
+            } message: {
+                Text(clipboardURL)
+            }
+        }
+    }
+
+    func row(_ item: DownloadItem) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(item.filename).lineLimit(1)
+            Text(item.urlString).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            if item.state == "下载中" || item.state == "已暂停" {
+                ProgressView(value: item.progress)
+            }
+            Text("\(item.state) \(Int(item.progress * 100))%")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .contextMenu {
+            if item.state == "下载中" {
+                Button { manager.pause(item.id) } label: { Label("暂停", systemImage: "pause") }
+            } else if item.state != "已完成" {
+                Button { manager.start(item.id) } label: { Label("继续", systemImage: "play") }
+            }
+            Button(role: .destructive) { manager.remove(item.id) } label: {
+                Label("删除任务", systemImage: "trash")
+            }
+        }
+        .swipeActions {
+            Button(role: .destructive) { manager.remove(item.id) } label: {
+                Label("删除", systemImage: "trash")
+            }
+        }
+    }
+}
+
+// MARK: - 更多（照原版排版：设置列表）
+
+struct MoreView: View {
+    @AppStorage("clipboardDetect") private var clipboardDetect = true
+    @AppStorage("sortOption") private var sortOption = "添加时间 ↑"
+    @AppStorage("htmlPreview") private var htmlPreview = "源码"
+    @AppStorage("imageConvertQuality") private var imageQuality = "50%"
+    @AppStorage("gifQuality") private var gifQuality = "质量高"
+    @AppStorage("gifColor") private var gifColor = "全彩"
+    @State private var showReset = false
+    @State private var cacheText = ""
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Toggle(isOn: $clipboardDetect) {
+                        HStack {
+                            Text("剪贴板探测")
+                            Spacer()
+                            Text("链接").foregroundStyle(.secondary)
+                        }
+                    }
+                    pickerRow("文件排序", selection: $sortOption,
+                              options: ["添加时间 ↑", "添加时间 ↓", "名称 ↑", "名称 ↓", "大小 ↑", "大小 ↓"])
+                    pickerRow("HTML 预览", selection: $htmlPreview, options: ["源码", "网页"])
+                    pickerRow("图片转换", selection: $imageQuality,
+                              options: ["25%", "50%", "75%", "100%"])
+                    pickerRow("GIF 质量", selection: $gifQuality,
+                              options: ["质量低", "质量中", "质量高", "质量极高", "质量最佳"])
+                    pickerRow("GIF 颜色", selection: $gifColor, options: ["全彩", "彩色", "灰度", "黑白"])
+                }
+                Section {
+                    Button(role: .destructive) { showReset = true } label: {
+                        HStack {
+                            Text("重置文件管家").foregroundStyle(.primary)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    HStack {
+                        Text("文件缓存")
+                        Spacer()
+                        Text(cacheText).foregroundStyle(.secondary)
+                        Button("清理") { clearCache() }
+                    }
+                }
+                Section {
+                    NavigationLink("使用帮助") {
+                        ScrollView {
+                            Text("文件存在 app 自己的文件夹里，可用导入、Wi-Fi 传输、下载把文件放进来。长按文件可以预览、分享、解压、压缩、重命名、删除。下载的文件在「下载」分类里。删除 app 会连文件一起删，重要文件记得另外备份。")
+                                .padding()
+                        }
+                        .navigationTitle("使用帮助")
+                    }
+                    Link("反馈 bug 或建议", destination: URL(string: "mailto:")!)
+                    NavigationLink("隐私政策") {
+                        ScrollView {
+                            Text("文件管家不收集、不上传你的文件和个人信息。Wi-Fi 传输只在你的局域网内进行。下载功能只访问你输入的链接。")
+                                .padding()
+                        }
+                        .navigationTitle("隐私政策")
+                    }
+                }
+                Section {
+                    LabeledContent("版本", value: "1.0.0")
+                }
+            }
+            .navigationTitle("更多")
+            .navigationBarTitleDisplayMode(.inline)
+            .onAppear { cacheText = cacheSizeText() }
+            .alert("重置文件管家", isPresented: $showReset) {
+                Button("取消", role: .cancel) {}
+                Button("抹掉所有文件", role: .destructive) { resetAll() }
+            } message: {
+                Text("抹掉文件管家中所有的文件和下载内容，此操作不可恢复。")
+            }
+        }
+    }
+
+    func pickerRow(_ title: String, selection: Binding<String>, options: [String]) -> some View {
+        Picker(selection: selection) {
+            ForEach(options, id: \.self) { Text($0).tag($0) }
+        } label: {
+            Text(title)
+        }
+    }
+
+    func cacheSizeText() -> String {
+        let tmp = FileManager.default.temporaryDirectory
+        var total: Int64 = 0
+        if let enumerator = FileManager.default.enumerator(at: tmp, includingPropertiesForKeys: [.fileSizeKey]) {
+            for case let file as URL in enumerator {
+                total += Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            }
+        }
+        return ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
+    }
+
+    func clearCache() {
+        let tmp = FileManager.default.temporaryDirectory
+        let items = (try? FileManager.default.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil)) ?? []
+        for item in items { try? FileManager.default.removeItem(at: item) }
+        cacheText = cacheSizeText()
+    }
+
+    func resetAll() {
+        let items = (try? FileManager.default.contentsOfDirectory(
+            at: FileStore.documents, includingPropertiesForKeys: nil)) ?? []
+        for item in items { try? FileManager.default.removeItem(at: item) }
+        DownloadManager.shared.clearAll()
+    }
+}

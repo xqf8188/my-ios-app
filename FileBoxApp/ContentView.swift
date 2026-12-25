@@ -66,14 +66,14 @@ enum FileStore {
 struct ContentView: View {
     var body: some View {
         TabView {
-            NavigationStack {
-                FolderView(dir: FileStore.documents, title: "文件管家")
-            }
-            .tabItem { Label("文件", systemImage: "folder") }
+            GuideView()
+                .tabItem { Label("文件", systemImage: "folder.fill") }
             TransferView()
-                .tabItem { Label("Wi-Fi 传输", systemImage: "wifi") }
-            AboutView()
-                .tabItem { Label("说明", systemImage: "info.circle") }
+                .tabItem { Label("共享", systemImage: "shippingbox") }
+            DownloadView()
+                .tabItem { Label("下载", systemImage: "arrow.down.to.line") }
+            MoreView()
+                .tabItem { Label("更多", systemImage: "ellipsis") }
         }
     }
 }
