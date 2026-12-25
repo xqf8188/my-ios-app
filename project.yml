@@ -13,6 +13,12 @@ packages:
   zstd:
     url: https://github.com/facebook/zstd
     from: 1.5.6
+  Lottie:
+    url: https://github.com/airbnb/lottie-spm
+    from: 4.5.0
+  LAME-xcframework:
+    url: https://github.com/BB9z/LAME-xcframework
+    from: 3.100.3
 targets:
   MyApp:
     type: application
@@ -43,15 +49,19 @@ targets:
       - package: UnrarKit
       - package: zstd
         product: libzstd
+      - package: Lottie
+        product: Lottie
+      - package: LAME-xcframework
+        product: LAME
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.weikanshijie.filebox
-        MARKETING_VERSION: "1.0.0"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "1.1.0"
+        CURRENT_PROJECT_VERSION: "2"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: 文件管家
+        INFOPLIST_KEY_CFBundleDisplayName: Shu
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES

@@ -5,7 +5,7 @@ import Network
 import Compression
 import PhotosUI
 
-// FileBox 文件管家 v1：干净重写的同类文件管理 app
+// FileBox Shu v1：干净重写的同类文件管理 app
 // 文件浏览 / 导入 / 新建文件夹 / 重命名 / 删除 / 分享 / 预览 /
 // zip 压缩与解压 / 网址下载 / 局域网 Wi-Fi 传输
 
@@ -902,9 +902,9 @@ final class WebServer: ObservableObject {
         return """
         <!doctype html><meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>FileBox 文件管家</title>
+        <title>FileBox Shu</title>
         <body style="font-family:-apple-system,sans-serif;margin:24px">
-        <h2>FileBox 文件管家</h2>
+        <h2>FileBox Shu</h2>
         <form method="post" action="/upload" enctype="multipart/form-data">
         <input type="file" name="file"> <button type="submit">上传到手机</button>
         </form>
@@ -960,7 +960,7 @@ struct AboutView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("FileBox 文件管家 v1.0.0") {
+                Section("FileBox Shu v1.0.0") {
                     Text("文件浏览、导入、新建文件夹、重命名、删除、分享导出、文件预览、zip 压缩与解压、从网址下载、局域网 Wi-Fi 传输。")
                 }
                 Section("还没做的") {

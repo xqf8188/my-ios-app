@@ -82,7 +82,7 @@ struct GuideView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 Picker("", selection: $segment) {
-                    Text("文件管家").tag(0)
+                    Text("Shu").tag(0)
                     Text("数据源").tag(1)
                     Text("自定义").tag(2)
                 }
@@ -719,7 +719,7 @@ struct MoreView: View {
                 Section {
                     Button(role: .destructive) { showReset = true } label: {
                         HStack {
-                            Text("重置文件管家").foregroundStyle(.primary)
+                            Text("重置Shu").foregroundStyle(.primary)
                             Spacer()
                             Image(systemName: "chevron.right")
                                 .font(.caption).foregroundStyle(.secondary)
@@ -746,7 +746,7 @@ struct MoreView: View {
                     Link("反馈 bug 或建议", destination: URL(string: "mailto:")!)
                     NavigationLink("隐私政策") {
                         ScrollView {
-                            Text("文件管家不收集、不上传你的文件和个人信息。Wi-Fi 传输只在你的局域网内进行。下载功能只访问你输入的链接。")
+                            Text("Shu不收集、不上传你的文件和个人信息。Wi-Fi 传输只在你的局域网内进行。下载功能只访问你输入的链接。")
                                 .padding()
                         }
                         .navigationTitle("隐私政策")
@@ -759,11 +759,11 @@ struct MoreView: View {
             .navigationTitle("更多")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { cacheText = CacheManager.totalText() }
-            .alert("重置文件管家", isPresented: $showReset) {
+            .alert("重置Shu", isPresented: $showReset) {
                 Button("取消", role: .cancel) {}
                 Button("抹掉所有文件", role: .destructive) { resetAll() }
             } message: {
-                Text("抹掉文件管家中所有的文件和下载内容，此操作不可恢复。")
+                Text("抹掉Shu中所有的文件和下载内容，此操作不可恢复。")
             }
         }
     }

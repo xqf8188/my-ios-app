@@ -12,7 +12,7 @@ enum ArchiveEngine {
         "zip","rar","7z","tar","tgz","gz","gzip","bz","bz2","bzip2","tbz","tbz2","xz","txz",
         "xar","xip","lz4","tlz","cpio","cpgz","zst","zstd","br",
         "iso","udf","nrg","cab","wim","dmg","vhd","vmdk","qcow","qcow2","uefif","fv","img",
-        "ntfs","fat","mbr","gpt","hfs","hfsx","sfs","squashfs","ext","ext4",
+        "ntfs","fat","mbr","gpt","hfs","hfsx","sfs","squashfs","ext","ext4","chm","mobi","azw","azw3",
         "deb","rpm","crx","xpi","ar","a","exe","dll","sys","elf","so","com","apk","ipa","jar","war","ear",
         "001","002"
     ]
@@ -127,8 +127,15 @@ enum ArchiveEngine {
         case ext == "crx":
             return try extractZip(try crxPayload(data), password: password, dest)
         case ext == "7z" || name.contains(".7z."):
-            let entries = try SevenZipContainer.open(container: data)
-            return writeEntries(entries.map { ($0.info.name, $0.data, $0.info.name.hasSuffix("/")) }, dest, "7z 解压完成（带密码的 7z 暂不支持）")
+            if let password, !password.isEmpty {
+                return try SevenZipAES.extract(data: data, password: password, dest: dest)
+            }
+            do {
+                let entries = try SevenZipContainer.open(container: data)
+                return writeEntries(entries.map { ($0.info.name, $0.data, $0.info.name.hasSuffix("/")) }, dest, "7z 解压完成")
+            } catch {
+                return (0, "7z 解压失败，可能是带密码的 7z，请长按用「输入密码解压」")
+            }
         case ext == "tar":
             return try tarEntries(data, dest)
         case ext == "gz" || ext == "gzip":
@@ -153,12 +160,16 @@ enum ArchiveEngine {
             return try arEntries(data, dest, depth, password)
         case ext == "rpm":
             return try rpmEntries(data, dest)
-        case ext == "iso" || ext == "udf" || ext == "nrg":
-            return isoEntries(data, dest)
+        case ext == "udf":
+            return udfExtract(data, dest)
+        case ext == "iso" || ext == "nrg":
+            let isoResult = isoEntries(data, dest)
+            if isoResult.0 > 0 { return isoResult }
+            return udfExtract(data, dest)
         case ext == "cab":
             return try cabEntries(data, dest)
         case ext == "wim":
-            return wimEntries(data, dest)
+            return wimExtract(data, dest)
         case ext == "dmg":
             return dmgEntries(data, dest, depth, password)
         case ext == "vhd":
@@ -176,9 +187,9 @@ enum ArchiveEngine {
         case ext == "ntfs":
             return ntfsEntries(data, dest)
         case ext == "hfs" || ext == "hfsx":
-            return hfsInfo(data, dest)
+            return hfsExtract(data, dest)
         case ext == "sfs" || ext == "squashfs":
-            return squashfsInfo(data, dest)
+            return squashfsExtract(data, dest)
         case ext == "uefif" || ext == "fv":
             return uefiEntries(data, dest)
         case ext == "exe" || ext == "dll" || ext == "sys":
@@ -190,6 +201,14 @@ enum ArchiveEngine {
             try "DOS COM 程序：无文件头，入口偏移 0x100，大小 \(data.count) 字节。已原样导出为 com.bin。\n"
                 .write(to: dest.appendingPathComponent("说明.txt"), atomically: true, encoding: .utf8)
             return (2, "com 已导出")
+        case ext == "chm":
+            return chmExtract(data, dest)
+        case ext == "mobi" || ext == "azw" || ext == "azw3":
+            if let text = MobiReader.extractText(data) {
+                try? text.write(to: dest.appendingPathComponent(base + ".html"), atomically: true, encoding: .utf8)
+                return (1, "电子书正文已提取为 html")
+            }
+            return (0, "电子书解析失败（可能是 HUFF 压缩或加密）")
         case ext == "001" || ext == "002":
             // 合并后按魔数识别
             return try extractByMagic(data, dest, depth, password)
@@ -852,7 +871,15 @@ extension ArchiveEngine {
                     if block.count > 2, let raw = inflateRaw(block.subdata(in: 2..<block.count), expected: cbUncomp) {
                         out.append(raw)
                     }
-                default: break // LZX/Quantum 暂不支持
+                case 3: // LZX
+                    let windowBits = (folder.type >> 8) & 0x1F
+                    let bits = windowBits >= 15 && windowBits <= 21 ? windowBits : 21
+                    if let decoded = try? LZXDecoder.decompress(
+                        block, windowBits: bits, outputSize: cbUncomp,
+                        history: Array(out.suffix(1 << bits)), intelE8: out.isEmpty) {
+                        out.append(Data(decoded))
+                    }
+                default: break // Quantum 暂不支持
                 }
                 p = start + cbData
             }
@@ -877,7 +904,7 @@ extension ArchiveEngine {
             }
         }
         let r = writeEntries(entries, dest, "cab 解压完成")
-        if r.0 == 0 { return (0, "cab 解压失败（可能是 LZX 压缩，暂不支持；MSZIP/未压缩可解）") }
+        if r.0 == 0 { return (0, "cab 解压失败") }
         return r
     }
 

@@ -128,7 +128,7 @@ enum FileConverter {
         let doc: Set<String> = ["txt","md","html","htm","rtf","docx","xlsx","pptx","pages","numbers","key","ipynb"]
         if image.contains(ext) { return ["png","jpg","tiff","bmp","gif","webp","pdf"] }
         if video.contains(ext) { return ["mp4","mov","m4v","提取音频 m4a","转 GIF 动图","转实况照片"] }
-        if audio.contains(ext) { return ["m4a","wav","caf"] }
+        if audio.contains(ext) { return ["mp3","m4a","wav","caf"] }
         if doc.contains(ext) { return ["pdf","html","txt"] }
         if ["der","cer","crt","pem","p12","pfx"].contains(ext) { return ["pem","der","base64 txt"] }
         if ["json","plist","xml","yaml","yml"].contains(ext) { return ["json","plist","xml","yaml"] }
@@ -193,6 +193,9 @@ enum FileConverter {
             return await videoToLivePhoto(url, in: dir, base: base)
         }
         // 音频
+        if format == "mp3" {
+            return await MP3Encoder.encode(url, to: outURL("mp3"))
+        }
         if ["m4a","wav","caf"].contains(format), ["mp3","m4a","wav","caf","flac","aac","aiff","ogg"].contains(ext) {
             return await audioConvert(url, format: format, out: outURL(format))
         }
@@ -550,6 +553,11 @@ struct RichPreviewView: View {
                 "lottie","json","svga","tgs","flif","cdr","mindnode","ipynb","ttf","otf","woff","woff2",
                 "cer","crt","der","pem","p12","mp4","mov","m4v","mp3","m4a","wav","flac","docx","xlsx","pptx","mhtml","mht"].contains(ext)
     }
+    var isLottieJSON: Bool {
+        guard let data = try? Data(contentsOf: url),
+              let text = String(data: data.prefix(2000), encoding: .utf8) else { return false }
+        return text.contains("\"layers\"") && text.contains("\"fr\"")
+    }
     var body: some View {
         Group {
             if Self.imageExts.contains(ext) {
@@ -568,8 +576,12 @@ struct RichPreviewView: View {
                 CertPreview(url: url)
             } else if ext == "psd" {
                 PSDPreview(url: url)
-            } else if ["lottie","svga","tgs"].contains(ext) {
-                AnimationPreview(url: url)
+            } else if ext == "lottie" || ext == "tgs" || (ext == "json" && isLottieJSON) {
+                LottiePlayerView(url: url)
+            } else if ext == "svga" {
+                SVGAPlayerView(url: url)
+            } else if ["mobi","azw","azw3","djvu","cdr","chm"].contains(ext) {
+                EbookPreview(url: url)
             } else if Self.codeExts.contains(ext) || ["ipynb","mhtml","mht","eps","ps","djvu","chm","mobi","azw","azw3","cdr","flif","p12"].contains(ext) {
                 TextPreview(url: url)
             } else {
@@ -686,7 +698,7 @@ struct FontPreview: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 if let font = loadFont() {
-                    Text("文件管家 FileBox 1234567890")
+                    Text("Shu FileBox 1234567890")
                         .font(Font(font as CTFont))
                     Text("永和九年，岁在癸丑，暮春之初，会于会稽山阴之兰亭。")
                         .font(Font(font as CTFont))
