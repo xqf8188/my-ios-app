@@ -414,21 +414,7 @@ struct GuideView: View {
     }
 
     var workspaceList: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                HStack(spacing: 16) {
-                    ShuFolderIcon(symbol: "folder.badge.plus")
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("自定义分组").foregroundStyle(.primary)
-                        Text("暂无，后面版本补").font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                }
-                .padding(.vertical, 10)
-                rowDivider
-            }
-            .padding(.horizontal, 14)
-        }
+        WorkspaceView()
     }
 
     var searchResults: some View {
