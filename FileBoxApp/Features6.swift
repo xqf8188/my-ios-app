@@ -594,18 +594,70 @@ struct RichPreviewView: View {
 
 struct ImagePreview: View {
     let url: URL
+    @State private var scale: CGFloat = 1
+    @State private var lastScale: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @State private var lastOffset: CGSize = .zero
+
     var body: some View {
-        ScrollView([.vertical, .horizontal]) {
-            if let data = try? Data(contentsOf: url), let image = UIImage(data: data) {
-                Image(uiImage: image).resizable().scaledToFit()
-                    .padding()
-            } else if let src = CGImageSourceCreateWithURL(url as CFURL, nil),
-                      let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) {
-                Image(decorative: cg, scale: 1).resizable().scaledToFit().padding()
-            } else {
-                ContentUnavailableView("图片无法预览", systemImage: "photo")
+        GeometryReader { geo in
+            ZStack {
+                if let data = try? Data(contentsOf: url), let image = UIImage(data: data) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                } else if let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+                          let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) {
+                    Image(decorative: cg, scale: 1)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                } else {
+                    ContentUnavailableView("图片无法预览", systemImage: "photo")
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .scaleEffect(scale)
+            .offset(offset)
+            .gesture(
+                MagnifyGesture()
+                    .onChanged { value in
+                        scale = min(max(lastScale * value.magnification, 1), 6)
+                    }
+                    .onEnded { _ in
+                        lastScale = scale
+                        if scale <= 1 {
+                            offset = .zero
+                            lastOffset = .zero
+                        }
+                    }
+            )
+            .simultaneousGesture(
+                DragGesture()
+                    .onChanged { value in
+                        guard scale > 1 else { return }
+                        offset = CGSize(
+                            width: lastOffset.width + value.translation.width,
+                            height: lastOffset.height + value.translation.height)
+                    }
+                    .onEnded { _ in lastOffset = offset }
+            )
+            .onTapGesture(count: 2) {
+                withAnimation {
+                    if scale > 1 {
+                        scale = 1
+                        lastScale = 1
+                        offset = .zero
+                        lastOffset = .zero
+                    } else {
+                        scale = 2.5
+                        lastScale = 2.5
+                    }
+                }
             }
         }
+        .clipped()
     }
 }
 

@@ -620,6 +620,11 @@ extension URL: @retroactive Identifiable {
 struct PreviewSheet: View {
     let url: URL
     @Environment(\.dismiss) private var dismiss
+    @State private var showImageEdit = false
+    var isImage: Bool {
+        ["jpg","jpeg","png","gif","heic","heif","webp","bmp","tiff","tif","avif"]
+            .contains(url.pathExtension.lowercased())
+    }
     var body: some View {
         NavigationStack {
             Group {
@@ -640,6 +645,14 @@ struct PreviewSheet: View {
                             Label("返回", systemImage: "chevron.left")
                         }
                     }
+                    if isImage {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("编辑") { showImageEdit = true }
+                        }
+                    }
+                }
+                .sheet(isPresented: $showImageEdit) {
+                    ImageEditView(url: url)
                 }
         }
     }
