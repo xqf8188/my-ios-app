@@ -161,14 +161,17 @@ struct MountedFolder: Identifiable, Codable {
         let local = FileStore.documents
             .appendingPathComponent("挂载文件夹", isDirectory: true)
             .appendingPathComponent(name, isDirectory: true)
-        if FileManager.default.fileExists(atPath: local.path) { return local }
         var stale = false
-        guard let resolved = try? URL(resolvingBookmarkData: bookmark,
-                                      options: [],
-                                      relativeTo: nil,
-                                      bookmarkDataIsStale: &stale) else { return nil }
-        _ = resolved.startAccessingSecurityScopedResource()
-        return resolved
+        if let resolved = try? URL(resolvingBookmarkData: bookmark,
+                                   options: [.withoutUI],
+                                   relativeTo: nil,
+                                   bookmarkDataIsStale: &stale),
+           FileManager.default.fileExists(atPath: resolved.path) {
+            _ = resolved.startAccessingSecurityScopedResource()
+            return resolved
+        }
+        if FileManager.default.fileExists(atPath: local.path) { return local }
+        return nil
     }
 }
 
@@ -323,7 +326,7 @@ enum FolderPickerPresenter {
 enum DocPicker {
     private static var delegate: PickerDelegate?
 
-    static func present(types: [UTType], multiple: Bool, asCopy: Bool = true, onPick: @escaping ([URL]) -> Void) {
+    static func present(types: [UTType], multiple: Bool, asCopy: Bool = true, directory: URL? = nil, onPick: @escaping ([URL]) -> Void) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
             guard let top = topViewController(), top.view.window != nil else {
                 onPick([])
@@ -331,6 +334,7 @@ enum DocPicker {
             }
             let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: asCopy)
             picker.allowsMultipleSelection = multiple
+            if let directory { picker.directoryURL = directory }
             let handler = PickerDelegate { urls in
                 delegate = nil
                 onPick(urls)

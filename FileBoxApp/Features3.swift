@@ -441,10 +441,19 @@ struct GuideView: View {
     }
 
     func presentMountPicker() {
-        // 原地挂载走 SwiftUI 文件选择器，根目录也能选
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            importIsFolder = true
-            showImporter = true
+        // 原地挂载走原生选择器（导入同通道），只选文件夹，不复制
+        DocPicker.present(types: [.folder], multiple: false, asCopy: false, directory: FileStore.documents) { urls in
+            guard let url = urls.first else {
+                importMessage = "挂载没选中文件夹：进到要挂载的文件夹里再点打开"
+                return
+            }
+            if MountedFolders.add(url) {
+                mounted = MountedFolders.load()
+                segment = 1
+                importMessage = "已挂载「\(url.lastPathComponent)」，路径 \(url.path)，在外部数据里打开"
+            } else {
+                importMessage = "选中了「\(url.lastPathComponent)」但书签保存失败，路径 \(url.path)"
+            }
         }
     }
 
