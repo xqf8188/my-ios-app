@@ -128,6 +128,7 @@ struct FolderView: View {
     @State private var message = ""
     @State private var busy = false
     @State private var passwordTarget: FileEntry?
+    @State private var showMountPicker = false
     @State private var archivePassword = ""
 
     var body: some View {
@@ -200,6 +201,13 @@ struct FolderView: View {
                 } else {
                     message = code
                 }
+            }
+        }
+        .sheet(isPresented: $showMountPicker) {
+            FolderPicker { url in
+                message = MountedFolders.add(url)
+                    ? "已挂载「\(url.lastPathComponent)」，回首页外部数据里打开"
+                    : "挂载失败，这个文件夹拿不到长期访问权限"
             }
         }
         .photosPicker(isPresented: $showPhotoPicker, selection: $photoItems, matching: .any(of: [.images, .videos]))
@@ -284,13 +292,26 @@ struct FolderView: View {
         .liquidGlassBackground()
         .navigationTitle(title)
         .toolbar {
-            if FileClipboard.url != nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { pasteFile() } label: {
-                        Label("粘贴到这里", systemImage: "doc.on.clipboard")
+ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button { importing = true } label: { Label("导入文件", systemImage: "square.and.arrow.down") }
+                        Button { showNewFolder = true } label: { Label("新建文件夹", systemImage: "folder.badge.plus") }
+                        Button { showDownload = true } label: { Label("从网址下载", systemImage: "arrow.down.circle") }
+                        Button { showScanner = true } label: { Label("扫二维码", systemImage: "qrcode.viewfinder") }
+                        Button { showPhotoPicker = true } label: { Label("从相册导入", systemImage: "photo.on.rectangle") }
+                        Button {
+                            message = ConvertTools.mergePDFs(in: dir) ? "PDF 已合并" : "当前文件夹里 PDF 不足 2 个"
+                            reload()
+                        } label: { Label("合并本文件夹 PDF", systemImage: "doc.on.doc") }
+                        if FileClipboard.url != nil {
+                            Button { pasteFile() } label: { Label("粘贴到这里", systemImage: "doc.on.clipboard") }
+                        }
+                        EditMenuExtras { showMountPicker = true }
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.title3)
                     }
                 }
-            }
         }
     }
 
@@ -309,13 +330,26 @@ struct FolderView: View {
         .liquidGlassBackground()
         .navigationTitle(title)
         .toolbar {
-            if FileClipboard.url != nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { pasteFile() } label: {
-                        Label("粘贴到这里", systemImage: "doc.on.clipboard")
+ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button { importing = true } label: { Label("导入文件", systemImage: "square.and.arrow.down") }
+                        Button { showNewFolder = true } label: { Label("新建文件夹", systemImage: "folder.badge.plus") }
+                        Button { showDownload = true } label: { Label("从网址下载", systemImage: "arrow.down.circle") }
+                        Button { showScanner = true } label: { Label("扫二维码", systemImage: "qrcode.viewfinder") }
+                        Button { showPhotoPicker = true } label: { Label("从相册导入", systemImage: "photo.on.rectangle") }
+                        Button {
+                            message = ConvertTools.mergePDFs(in: dir) ? "PDF 已合并" : "当前文件夹里 PDF 不足 2 个"
+                            reload()
+                        } label: { Label("合并本文件夹 PDF", systemImage: "doc.on.doc") }
+                        if FileClipboard.url != nil {
+                            Button { pasteFile() } label: { Label("粘贴到这里", systemImage: "doc.on.clipboard") }
+                        }
+                        EditMenuExtras { showMountPicker = true }
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.title3)
                     }
                 }
-            }
         }
     }
 
@@ -1009,11 +1043,11 @@ struct AboutView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("FileBox Shu v1.0.0") {
+                Section("Shu v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")") {
                     Text("文件浏览、导入、新建文件夹、重命名、删除、分享导出、文件预览、zip 压缩与解压、从网址下载、局域网 Wi-Fi 传输。")
                 }
                 Section("还没做的") {
-                    Text("rar / 7z 解压、iCloud、文件 App 扩展，后面版本再加。")
+                    Text("iCloud 云盘容器、文件 App 扩展受签名限制，后面版本再看。")
                 }
                 Section("说明") {
                     Text("文件存在 app 自己的文件夹里。删除 app 会连文件一起删，重要文件记得另外备份。")

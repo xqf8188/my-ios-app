@@ -69,6 +69,7 @@ enum Categories {
 }
 
 struct GuideView: View {
+    @ObservedObject private var settings = FileViewSettingsStore.shared
     @State private var segment = 0
     @State private var searchText = ""
     @State private var counts: [String: Int] = [:]
@@ -257,20 +258,66 @@ struct GuideView: View {
         .padding(.bottom, 8)
     }
 
+    var sortedCategories: [FileCategory] {
+        let list = Categories.all
+        let ascending = settings.sortAscending
+        switch settings.sortField {
+        case "name", "type":
+            return list.sorted {
+                let r = $0.name.localizedStandardCompare($1.name) == .orderedAscending
+                return ascending ? r : !r
+            }
+        case "size":
+            return list.sorted {
+                let r = (counts[$0.name] ?? 0) < (counts[$1.name] ?? 0)
+                return ascending ? r : !r
+            }
+        default:
+            return ascending ? list : list.reversed()
+        }
+    }
+
     var categoryList: some View {
         ScrollView {
-            LazyVStack(spacing: 0) {
-                ForEach(Categories.all) { category in
-                    NavigationLink {
-                        CategoryListView(category: category)
-                    } label: {
-                        categoryRow(name: category.name, count: counts[category.name] ?? 0)
+            if settings.viewMode == "grid" {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 12)], spacing: 16) {
+                    ForEach(sortedCategories) { category in
+                        NavigationLink {
+                            CategoryListView(category: category)
+                        } label: {
+                            VStack(spacing: 6) {
+                                ShuFolderIcon(symbol: symbol(for: category.name),
+                                              books: category.name == "压缩文档")
+                                Text(category.name)
+                                    .font(.caption)
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                Text("\(counts[category.name] ?? 0) 项")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
-                    rowDivider
                 }
+                .padding(.horizontal, 14)
+                .padding(.top, 8)
+            } else {
+                LazyVStack(spacing: 0) {
+                    ForEach(sortedCategories) { category in
+                        NavigationLink {
+                            CategoryListView(category: category)
+                        } label: {
+                            categoryRow(name: category.name, count: counts[category.name] ?? 0)
+                        }
+                        .buttonStyle(.plain)
+                        rowDivider
+                    }
+                }
+                .padding(.horizontal, 14)
             }
-            .padding(.horizontal, 14)
         }
     }
 
@@ -508,6 +555,15 @@ struct CategoryListView: View {
     @State private var passwordURL: URL?
     @State private var archivePassword = ""
     @State private var busy = false
+    @State private var showImporter = false
+    @State private var showPhotoPicker = false
+    @State private var photoItems: [PhotosPickerItem] = []
+    @State private var showNewFolder = false
+    @State private var newFolderName = ""
+    @State private var showDownload = false
+    @State private var downloadURL = ""
+    @State private var showScanner = false
+    @State private var showMountPicker = false
 
     var body: some View {
         Group {
@@ -516,6 +572,132 @@ struct CategoryListView: View {
             } else {
                 listBody
             }
+        }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button { showImporter = true } label: { Label("导入文件", systemImage: "square.and.arrow.down") }
+                    Button { showNewFolder = true } label: { Label("新建文件夹", systemImage: "folder.badge.plus") }
+                    Button { showDownload = true } label: { Label("从网址下载", systemImage: "arrow.down.circle") }
+                    Button { showScanner = true } label: { Label("扫二维码", systemImage: "qrcode.viewfinder") }
+                    Button { showPhotoPicker = true } label: { Label("从相册导入", systemImage: "photo.on.rectangle") }
+                    Button {
+                        message = ConvertTools.mergePDFs(in: FileStore.documents)
+                            ? "PDF 已合并" : "Shu 文件里 PDF 不足 2 个"
+                        files = Categories.files(for: category)
+                    } label: { Label("合并本文件夹 PDF", systemImage: "doc.on.doc") }
+                    EditMenuExtras { showMountPicker = true }
+                } label: {
+                    Image(systemName: "plus").font(.title3)
+                }
+            }
+        }
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item],
+                      allowsMultipleSelection: true) { result in
+            importFiles(result)
+        }
+        .photosPicker(isPresented: $showPhotoPicker, selection: $photoItems,
+                      matching: .any(of: [.images, .videos]))
+        .onChange(of: photoItems) { _, items in
+            Task { await importPhotos(items) }
+        }
+        .sheet(isPresented: $showScanner) {
+            QRScannerView { code in
+                if code.hasPrefix("http") {
+                    downloadURL = code
+                    showDownload = true
+                } else {
+                    message = code
+                }
+            }
+        }
+        .sheet(isPresented: $showMountPicker) {
+            FolderPicker { url in
+                message = MountedFolders.add(url)
+                    ? "已挂载「\(url.lastPathComponent)」，回首页外部数据里打开"
+                    : "挂载失败，这个文件夹拿不到长期访问权限"
+            }
+        }
+        .alert("新建文件夹", isPresented: $showNewFolder) {
+            TextField("文件夹名称", text: $newFolderName)
+            Button("取消", role: .cancel) { newFolderName = "" }
+            Button("创建") {
+                let name = newFolderName.trimmingCharacters(in: .whitespaces)
+                newFolderName = ""
+                if !name.isEmpty {
+                    try? FileManager.default.createDirectory(
+                        at: FileStore.uniqueURL(in: FileStore.documents, name: name),
+                        withIntermediateDirectories: true)
+                    message = "已新建文件夹「\(name)」"
+                }
+            }
+        }
+        .alert("从网址下载", isPresented: $showDownload) {
+            TextField("https://…", text: $downloadURL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("取消", role: .cancel) { downloadURL = "" }
+            Button("下载") { Task { await downloadToDocuments() } }
+        } message: {
+            Text("文件会保存到 Shu 文件。")
+        }
+    }
+
+    func importFiles(_ result: Result<[URL], Error>) {
+        switch result {
+        case .failure(let error):
+            message = "导入失败：\(error.localizedDescription)"
+        case .success(let urls):
+            var ok = 0
+            for url in urls {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                let dest = FileStore.uniqueURL(in: FileStore.documents, name: url.lastPathComponent)
+                var coordError: NSError?
+                var copyError: Error?
+                NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordError) { readURL in
+                    do { try FileManager.default.copyItem(at: readURL, to: dest) }
+                    catch { copyError = error }
+                }
+                if copyError == nil && coordError == nil { ok += 1 }
+            }
+            files = Categories.files(for: category)
+            message = "已导入 \(ok) 个文件"
+        }
+    }
+
+    func importPhotos(_ items: [PhotosPickerItem]) async {
+        var ok = 0
+        for item in items {
+            if let data = try? await item.loadTransferable(type: Data.self) {
+                let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
+                let dest = FileStore.uniqueURL(in: FileStore.documents,
+                                               name: "相册导入-\(Int(Date().timeIntervalSince1970))-\(ok).\(ext)")
+                if (try? data.write(to: dest)) != nil { ok += 1 }
+            }
+        }
+        photoItems = []
+        files = Categories.files(for: category)
+        message = "已从相册导入 \(ok) 个文件"
+    }
+
+    func downloadToDocuments() async {
+        let text = downloadURL.trimmingCharacters(in: .whitespaces)
+        downloadURL = ""
+        guard let url = URL(string: text), url.scheme?.hasPrefix("http") == true else {
+            message = "网址不对"
+            return
+        }
+        do {
+            let (temp, response) = try await URLSession.shared.download(from: url)
+            var name = response.suggestedFilename ?? url.lastPathComponent
+            if name.isEmpty { name = "download" }
+            let dest = FileStore.uniqueURL(in: FileStore.documents, name: name)
+            try FileManager.default.moveItem(at: temp, to: dest)
+            files = Categories.files(for: category)
+            message = "已下载「\(dest.lastPathComponent)」"
+        } catch {
+            message = "下载失败：\(error.localizedDescription)"
         }
     }
 
@@ -1037,7 +1219,7 @@ struct MoreView: View {
                     }
                 }
                 Section {
-                    LabeledContent("版本", value: "1.0.0")
+                    LabeledContent("版本", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
                 }
             }
             .navigationTitle("更多")
