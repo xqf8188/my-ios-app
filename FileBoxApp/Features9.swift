@@ -187,6 +187,27 @@ enum MountedFolders {
         return true
     }
 
+    // 复制式挂载：系统选择器把文件夹复制进来，存到 Shu 的挂载目录再登记。
+    // 原地挂载在侧载签名下点开选择器就闪退，复制式不依赖安全作用域权限。
+    static func addCopy(_ url: URL) -> Bool {
+        let fm = FileManager.default
+        let root = FileStore.documents.appendingPathComponent("挂载文件夹", isDirectory: true)
+        try? fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let dest = FileStore.uniqueURL(in: root, name: url.lastPathComponent)
+        do {
+            try fm.copyItem(at: url, to: dest)
+        } catch {
+            return false
+        }
+        guard let bookmark = try? dest.bookmarkData(options: [],
+                                                    includingResourceValuesForKeys: nil,
+                                                    relativeTo: nil) else { return false }
+        var list = load().filter { $0.name != dest.lastPathComponent }
+        list.append(MountedFolder(name: dest.lastPathComponent, bookmark: bookmark))
+        save(list)
+        return true
+    }
+
     static func remove(at offsets: IndexSet) {
         var list = load()
         list.remove(atOffsets: offsets)
@@ -241,7 +262,7 @@ enum FolderPickerPresenter {
                 onPick(nil)
                 return
             }
-            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: true)
             picker.allowsMultipleSelection = false
             let handler = PickerDelegate { url in
                 delegate = nil
