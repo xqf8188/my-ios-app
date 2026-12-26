@@ -152,15 +152,7 @@ struct FileThumbnail: View {
                         .padding(.bottom, 2)
                 }
             } else {
-                Image(systemName: entry.icon)
-                    .font(.system(size: size * 0.8))
-                    .foregroundStyle(.secondary)
-                if !ext.isEmpty {
-                    Text(ext)
-                        .font(.system(size: max(size * 0.24, 7), weight: .bold))
-                        .foregroundStyle(.secondary)
-                        .offset(y: size * 0.18)
-                }
+                ShuDocumentIcon(entry: entry, size: size)
             }
         }
         .frame(width: size, height: size)
@@ -192,6 +184,70 @@ struct FileThumbnail: View {
             return nil
         }.value
         thumbnail = image
+    }
+}
+
+
+// 统一文档图标：白页、右上折角、中间灰符号、底部灰后缀（照用户图）
+struct ShuDocumentIcon: View {
+    let entry: FileEntry
+    var size: CGFloat = 36
+
+    var ext: String { entry.url.pathExtension.uppercased() }
+    var symbol: String {
+        let e = entry.url.pathExtension.lowercased()
+        if ArchiveEngine.isArchive(entry.url) { return "doc.zipper" }
+        switch e {
+        case "mp3","m4a","wav","flac","aac","ogg": return "music.note"
+        case "pdf": return "doc.richtext"
+        case "doc","docx","txt","md","rtf","pages": return "doc.text"
+        case "xls","xlsx","csv","numbers": return "tablecells"
+        case "ppt","pptx","key": return "rectangle.on.rectangle"
+        case "epub","mobi","azw","azw3": return "book"
+        case "iso","dmg","img": return "opticaldisc"
+        case "swift","js","ts","py","java","c","cpp","h","json","xml","html","css","sh": return "chevron.left.forwardslash.chevron.right"
+        case "ttf","otf","woff","woff2": return "textformat"
+        default: return "doc"
+        }
+    }
+
+    var body: some View {
+        let w = size * 0.82
+        let h = size
+        ZStack {
+            // 白页
+            RoundedRectangle(cornerRadius: size * 0.08)
+                .fill(Color.white)
+                .overlay(
+                    RoundedRectangle(cornerRadius: size * 0.08)
+                        .stroke(Color.black.opacity(0.12), lineWidth: 0.7)
+                )
+                .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
+            // 折角
+            Path { path in
+                let fold = size * 0.26
+                path.move(to: CGPoint(x: w - fold, y: 0))
+                path.addLine(to: CGPoint(x: w, y: fold))
+                path.addLine(to: CGPoint(x: w - fold, y: fold))
+                path.closeSubpath()
+            }
+            .fill(Color(white: 0.88))
+            .frame(width: w, height: h, alignment: .topLeading)
+            VStack(spacing: size * 0.06) {
+                Image(systemName: symbol)
+                    .font(.system(size: size * 0.34, weight: .semibold))
+                    .foregroundStyle(Color(white: 0.62))
+                if !ext.isEmpty {
+                    Text(ext)
+                        .font(.system(size: max(size * 0.2, 6), weight: .semibold))
+                        .foregroundStyle(Color(white: 0.66))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                }
+            }
+            .padding(.top, size * 0.14)
+        }
+        .frame(width: w, height: h)
     }
 }
 
@@ -708,28 +764,63 @@ extension URL: @retroactive Identifiable {
 struct PreviewSheet: View {
     let url: URL
     @Environment(\.dismiss) private var dismiss
+    @State private var current: URL
     @State private var showImageEdit = false
     @State private var showVideoEdit = false
-    var isVideo: Bool {
-        ["mp4","mov","m4v","mkv","avi","webm"].contains(url.pathExtension.lowercased())
+
+    init(url: URL) {
+        self.url = url
+        _current = State(initialValue: url)
     }
-    var isImage: Bool {
+
+    func isVideo(_ u: URL) -> Bool {
+        ["mp4","mov","m4v","mkv","avi","webm"].contains(u.pathExtension.lowercased())
+    }
+    func isImage(_ u: URL) -> Bool {
         ["jpg","jpeg","png","gif","heic","heif","webp","bmp","tiff","tif","avif"]
-            .contains(url.pathExtension.lowercased())
+            .contains(u.pathExtension.lowercased())
     }
+    var isVideo: Bool { isVideo(current) }
+    var isImage: Bool { isImage(current) }
+
+    // 同目录的图片和视频，左右滑动切换上一张/下一张
+    var siblings: [URL] {
+        guard isImage(url) || isVideo(url) else { return [url] }
+        let dir = url.deletingLastPathComponent()
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: dir, includingPropertiesForKeys: nil)) ?? []
+        let media = files.filter { isImage($0) || isVideo($0) }
+            .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        return media.contains(url) ? media : [url]
+    }
+
+    @ViewBuilder
+    func page(_ u: URL) -> some View {
+        if ArchiveEngine.isArchive(u) {
+            ArchivePreviewView(url: u)
+        } else if RichPreviewView.supports(u) {
+            RichPreviewView(url: u)
+        } else {
+            PreviewView(url: u)
+        }
+    }
+
     var body: some View {
         NavigationStack {
             Group {
-                if ArchiveEngine.isArchive(url) {
-                    ArchivePreviewView(url: url)
-                } else if RichPreviewView.supports(url) {
-                    RichPreviewView(url: url)
+                if siblings.count > 1 {
+                    TabView(selection: $current) {
+                        ForEach(siblings, id: \.path) { u in
+                            page(u).tag(u)
+                        }
+                    }
+                    .tabViewStyle(.page(indexDisplayMode: .never))
                 } else {
-                    PreviewView(url: url)
+                    page(current)
                 }
             }
                 .ignoresSafeArea(edges: .bottom)
-                .navigationTitle(url.lastPathComponent)
+                .navigationTitle(current.lastPathComponent)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
@@ -749,10 +840,10 @@ struct PreviewSheet: View {
                     }
                 }
                 .sheet(isPresented: $showImageEdit) {
-                    ImageEditView(url: url)
+                    ImageEditView(url: current)
                 }
                 .sheet(isPresented: $showVideoEdit) {
-                    VideoEditView(url: url)
+                    VideoEditView(url: current)
                 }
         }
     }

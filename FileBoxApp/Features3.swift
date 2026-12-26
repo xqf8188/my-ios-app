@@ -90,6 +90,9 @@ struct GuideView: View {
     @State private var downloadURL = ""
     @State private var showScanner = false
     @State private var sortByName = (UserDefaults.standard.object(forKey: "sortByName") as? Bool) ?? true
+    @State private var showReorder = false
+    @State private var categoryOrder: [String] =
+        UserDefaults.standard.stringArray(forKey: "categoryOrder") ?? []
 
     // 原版分类符号（照图3：指南针/下载/相机/音符/胶片/文稿/扳手/电子书/Swift鸟/书脊/光盘）
     func symbol(for name: String) -> String {
@@ -195,6 +198,9 @@ struct GuideView: View {
             .onReceive(NotificationCenter.default.publisher(for: .shuFilesChanged)) { _ in
                 refreshCounts(); mounted = MountedFolders.load()
             }
+            .sheet(isPresented: $showReorder) {
+                CategoryReorderView(order: $categoryOrder)
+            }
         }
     }
 
@@ -234,6 +240,9 @@ struct GuideView: View {
                 } label: {
                     Label("合并本文件夹 PDF", systemImage: "doc.on.doc")
                 }
+                Button { showReorder = true } label: {
+                    Label("调整文件夹位置", systemImage: "arrow.up.arrow.down")
+                }
                 EditMenuExtras {
                     presentMountPicker()
                 }
@@ -270,23 +279,13 @@ struct GuideView: View {
         .padding(.bottom, 8)
     }
 
+    // 首页文件夹固定顺序：导入文件不变动位置，手动调整后保存
     var sortedCategories: [FileCategory] {
         let list = Categories.all
-        let ascending = settings.sortAscending
-        switch settings.sortField {
-        case "name", "type":
-            return list.sorted {
-                let r = $0.name.localizedStandardCompare($1.name) == .orderedAscending
-                return ascending ? r : !r
-            }
-        case "size":
-            return list.sorted {
-                let r = (counts[$0.name] ?? 0) < (counts[$1.name] ?? 0)
-                return ascending ? r : !r
-            }
-        default:
-            return ascending ? list : list.reversed()
-        }
+        guard !categoryOrder.isEmpty else { return list }
+        let ordered = categoryOrder.compactMap { name in list.first { $0.name == name } }
+        let rest = list.filter { !categoryOrder.contains($0.name) }
+        return ordered + rest
     }
 
     var categoryList: some View {
