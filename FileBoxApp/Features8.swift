@@ -176,10 +176,7 @@ struct ArchivePreviewView: View {
                     if !entry.isDirectory { previewURL = entry.url }
                 } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: entry.icon)
-                            .font(.title3)
-                            .foregroundStyle(entry.isDirectory ? .blue : .secondary)
-                            .frame(width: 28)
+                        FileThumbnail(entry: entry, size: 36)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(relativePaths[entry.url.path] ?? entry.name)
                                 .lineLimit(1)

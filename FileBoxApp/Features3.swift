@@ -427,7 +427,7 @@ struct GuideView: View {
         return List(matches, id: \.path) { url in
             Button { previewURL = url } label: {
                 HStack {
-                    Image(systemName: FileEntry(url: url).icon).foregroundStyle(.blue)
+                    FileThumbnail(entry: FileEntry(url: url), size: 36)
                     VStack(alignment: .leading) {
                         Text(url.lastPathComponent).lineLimit(1)
                         Text(FileEntry(url: url).subtitleText)
@@ -811,8 +811,7 @@ struct CategoryListView: View {
             ForEach(files, id: \.path) { url in
                 Button { previewURL = url } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: FileEntry(url: url).icon)
-                            .foregroundStyle(.blue).frame(width: 28)
+                        FileThumbnail(entry: FileEntry(url: url), size: 36)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(url.lastPathComponent).lineLimit(1)
                             Text(FileEntry(url: url).subtitleText)

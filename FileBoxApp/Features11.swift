@@ -199,10 +199,7 @@ struct GroupDetailView: View {
 
     func fileRow(_ entry: FileEntry) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: entry.icon)
-                .font(.system(size: 26))
-                .foregroundStyle(.blue)
-                .frame(width: 36)
+            FileThumbnail(entry: entry, size: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.name).lineLimit(1).foregroundStyle(.primary)
                 Text(entry.subtitleText)
@@ -294,8 +291,7 @@ struct GroupFilePicker: View {
                     HStack(spacing: 12) {
                         Image(systemName: selected.contains(url.path) ? "checkmark.circle.fill" : "circle")
                             .foregroundStyle(selected.contains(url.path) ? .blue : .secondary)
-                        Image(systemName: entry.icon)
-                            .foregroundStyle(.blue)
+                        FileThumbnail(entry: entry, size: 36)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(entry.name).lineLimit(1).foregroundStyle(.primary)
                             Text(FileGroups.relativePath(url))

@@ -290,10 +290,7 @@ struct FileGridCell: View {
             if entry.isDirectory {
                 ShuFolderIcon(symbol: "folder")
             } else {
-                Image(systemName: entry.icon)
-                    .font(.system(size: 40))
-                    .foregroundStyle(.blue)
-                    .frame(width: 64, height: 49)
+                FileThumbnail(entry: entry, size: 64)
             }
             Text(entry.name)
                 .font(.caption)

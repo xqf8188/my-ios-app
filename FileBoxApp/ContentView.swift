@@ -4,6 +4,8 @@ import QuickLook
 import Network
 import Compression
 import PhotosUI
+import AVFoundation
+import ImageIO
 
 // FileBox Shu v1：干净重写的同类文件管理 app
 // 文件浏览 / 导入 / 新建文件夹 / 重命名 / 删除 / 分享 / 预览 /
@@ -110,6 +112,86 @@ struct ContentView: View {
                 .tabItem { Label("更多", systemImage: "ellipsis") }
         }
         .tint(.blue)
+    }
+}
+
+
+// 文件图标：图片/视频显示真实缩略图，其它文件图标上带后缀名
+struct FileThumbnail: View {
+    let entry: FileEntry
+    var size: CGFloat = 36
+    @State private var thumbnail: UIImage?
+
+    var ext: String { entry.url.pathExtension.uppercased() }
+    var isImage: Bool {
+        ["jpg","jpeg","png","gif","heic","heif","webp","bmp","tiff","tif","avif"]
+            .contains(entry.url.pathExtension.lowercased())
+    }
+    var isVideo: Bool {
+        ["mp4","mov","m4v","mkv","avi","webm"].contains(entry.url.pathExtension.lowercased())
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            if entry.isDirectory {
+                Image(systemName: "folder.fill")
+                    .font(.system(size: size * 0.8))
+                    .foregroundStyle(.blue)
+            } else if let thumbnail {
+                Image(uiImage: thumbnail)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size, height: size)
+                    .clipShape(RoundedRectangle(cornerRadius: size * 0.18))
+                if !ext.isEmpty {
+                    Text(ext)
+                        .font(.system(size: max(size * 0.22, 7), weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 3)
+                        .background(.black.opacity(0.55), in: Capsule())
+                        .padding(.bottom, 2)
+                }
+            } else {
+                Image(systemName: entry.icon)
+                    .font(.system(size: size * 0.8))
+                    .foregroundStyle(.secondary)
+                if !ext.isEmpty {
+                    Text(ext)
+                        .font(.system(size: max(size * 0.24, 7), weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .offset(y: size * 0.18)
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .task(id: entry.url.path) { await loadThumbnail() }
+    }
+
+    func loadThumbnail() async {
+        guard !entry.isDirectory, thumbnail == nil else { return }
+        let url = entry.url
+        let image: UIImage? = await Task.detached(priority: .utility) {
+            if isImage {
+                guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+                let options: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 200,
+                    kCGImageSourceCreateThumbnailWithTransform: true
+                ]
+                guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary) else { return nil }
+                return UIImage(cgImage: cg)
+            }
+            if isVideo {
+                let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+                generator.appliesPreferredTrackTransform = true
+                generator.maximumSize = CGSize(width: 200, height: 200)
+                let time = CMTime(seconds: 0.5, preferredTimescale: 600)
+                guard let cg = try? generator.copyCGImage(at: time, actualTime: nil) else { return nil }
+                return UIImage(cgImage: cg)
+            }
+            return nil
+        }.value
+        thumbnail = image
     }
 }
 
@@ -440,10 +522,7 @@ ToolbarItem(placement: .topBarTrailing) {
 
     func row(_ entry: FileEntry) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: entry.icon)
-                .font(.title3)
-                .foregroundStyle(entry.isDirectory ? .blue : .secondary)
-                .frame(width: 28)
+            FileThumbnail(entry: entry, size: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.name).lineLimit(1)
                 Text(entry.subtitleText).font(.caption).foregroundStyle(.secondary)
