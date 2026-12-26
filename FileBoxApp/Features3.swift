@@ -1433,3 +1433,41 @@ struct CacheView: View {
         }
     }
 }
+
+// 手动调整首页文件夹位置（拖动排序，保存后固定）
+struct CategoryReorderView: View {
+    @Binding var order: [String]
+    @Environment(\.dismiss) private var dismiss
+    @State private var names: [String] = []
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(names, id: \.self) { name in
+                    HStack {
+                        Text(name)
+                        Spacer()
+                        Image(systemName: "line.3.horizontal")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .onMove { from, to in
+                    names.move(fromOffsets: from, toOffset: to)
+                    order = names
+                    UserDefaults.standard.set(names, forKey: "categoryOrder")
+                }
+            }
+            .environment(\.editMode, .constant(.active))
+            .navigationTitle("调整文件夹位置")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+            .onAppear {
+                let all = Categories.all.map(\.name)
+                names = order.isEmpty ? all : order + all.filter { !order.contains($0) }
+            }
+        }
+    }
+}
