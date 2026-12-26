@@ -68,6 +68,7 @@ struct ImageEditView: View {
                                     let dest = uniqueDest(name: baseName + "-文字", ext: "txt")
                                     try? ocrText.write(to: dest, atomically: true, encoding: .utf8)
                                     message = "已保存「\(dest.lastPathComponent)」到 Shu 文件"
+            notifyFilesChanged()
                                 }
                                 ocrText = nil
                             }
@@ -146,6 +147,7 @@ struct ImageEditView: View {
         do {
             try data.write(to: dest)
             message = "已保存「\(dest.lastPathComponent)」到 Shu 文件"
+            notifyFilesChanged()
         } catch {
             message = "保存失败：\(error.localizedDescription)"
         }
@@ -211,6 +213,7 @@ struct ImageEditView: View {
         do {
             try data.write(to: dest)
             message = "已保存「\(dest.lastPathComponent)」，位置和拍摄信息已去除"
+            notifyFilesChanged()
         } catch {
             message = "保存失败：\(error.localizedDescription)"
         }
@@ -293,6 +296,7 @@ struct ImageEditView: View {
             }
         }
         message = "已切成 \(count) 张，保存在「\(folder.lastPathComponent)」文件夹"
+        notifyFilesChanged()
     }
 
     // 图片转 GIF：当前图 + 再选几张做帧
@@ -329,6 +333,7 @@ struct ImageEditView: View {
             }
             if CGImageDestinationFinalize(destination) {
                 message = "已保存「\(dest.lastPathComponent)」，共 \(images.count) 帧"
+                notifyFilesChanged()
             } else {
                 message = "GIF 生成失败"
             }
@@ -356,6 +361,7 @@ struct ImageEditView: View {
             }
         }
         message = "已提取 \(saved) 帧，保存在「\(folder.lastPathComponent)」文件夹"
+        notifyFilesChanged()
     }
 
     func ocr() {

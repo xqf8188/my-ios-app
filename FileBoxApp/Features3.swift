@@ -192,6 +192,9 @@ struct GuideView: View {
                 Text(importMessage ?? "")
             }
             .onAppear { refreshCounts(); mounted = MountedFolders.load() }
+            .onReceive(NotificationCenter.default.publisher(for: .shuFilesChanged)) { _ in
+                refreshCounts(); mounted = MountedFolders.load()
+            }
         }
     }
 
@@ -793,6 +796,9 @@ struct CategoryListView: View {
         } message: { Text(message) }
         .overlay { if busy { ProgressView("处理中…").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)) } }
         .onAppear { files = Categories.files(for: category) }
+        .onReceive(NotificationCenter.default.publisher(for: .shuFilesChanged)) { _ in
+            files = Categories.files(for: category)
+        }
         .onChange(of: settings.sortField) { _, _ in files = Categories.files(for: category) }
         .onChange(of: settings.sortAscending) { _, _ in files = Categories.files(for: category) }
     }
@@ -869,6 +875,9 @@ struct CategoryListView: View {
         } message: { Text(message) }
         .overlay { if busy { ProgressView("处理中…").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)) } }
         .onAppear { files = Categories.files(for: category) }
+        .onReceive(NotificationCenter.default.publisher(for: .shuFilesChanged)) { _ in
+            files = Categories.files(for: category)
+        }
         .onChange(of: settings.sortField) { _, _ in files = Categories.files(for: category) }
         .onChange(of: settings.sortAscending) { _, _ in files = Categories.files(for: category) }
     }

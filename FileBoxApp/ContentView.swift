@@ -25,6 +25,14 @@ func formatBytes(_ bytes: Int64) -> String {
     return "\(text.hasSuffix(".0") ? String(text.dropLast(2)) : text) \(units[unit])"
 }
 
+extension Notification.Name {
+    static let shuFilesChanged = Notification.Name("shuFilesChanged")
+}
+
+func notifyFilesChanged() {
+    NotificationCenter.default.post(name: .shuFilesChanged, object: nil)
+}
+
 struct FileEntry: Identifiable, Hashable {
     let url: URL
     var id: String { url.path }
@@ -238,6 +246,7 @@ struct FolderView: View {
             }
         }
         .onAppear { reload() }
+        .onReceive(NotificationCenter.default.publisher(for: .shuFilesChanged)) { _ in reload() }
         .onChange(of: settings.sortField) { _, _ in reload() }
         .onChange(of: settings.sortAscending) { _, _ in reload() }
         .onChange(of: settings.foldersFirst) { _, _ in reload() }
@@ -621,6 +630,10 @@ struct PreviewSheet: View {
     let url: URL
     @Environment(\.dismiss) private var dismiss
     @State private var showImageEdit = false
+    @State private var showVideoEdit = false
+    var isVideo: Bool {
+        ["mp4","mov","m4v","mkv","avi","webm"].contains(url.pathExtension.lowercased())
+    }
     var isImage: Bool {
         ["jpg","jpeg","png","gif","heic","heif","webp","bmp","tiff","tif","avif"]
             .contains(url.pathExtension.lowercased())
@@ -650,9 +663,17 @@ struct PreviewSheet: View {
                             Button("编辑") { showImageEdit = true }
                         }
                     }
+                    if isVideo {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("编辑") { showVideoEdit = true }
+                        }
+                    }
                 }
                 .sheet(isPresented: $showImageEdit) {
                     ImageEditView(url: url)
+                }
+                .sheet(isPresented: $showVideoEdit) {
+                    VideoEditView(url: url)
                 }
         }
     }
