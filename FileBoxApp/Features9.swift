@@ -236,8 +236,8 @@ enum FolderPickerPresenter {
 
     static func present(onPick: @escaping (URL?) -> Void) {
         // 等菜单收起动画结束再弹出
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-            guard let top = topViewController() else {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+            guard let top = topViewController(), top.view.window != nil else {
                 onPick(nil)
                 return
             }
