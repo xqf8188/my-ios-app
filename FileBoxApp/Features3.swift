@@ -126,7 +126,7 @@ struct GuideView: View {
             .background { ShuGuideBackground() }
             .navigationBarHidden(true)
             .fileImporter(isPresented: $showImporter,
-                          allowedContentTypes: importIsFolder ? [.folder] : [.item],
+                          allowedContentTypes: importIsFolder ? [.directory, .folder] : [.item],
                           allowsMultipleSelection: !importIsFolder) { result in
                 if importIsFolder {
                     mountFolder(result)
@@ -441,16 +441,10 @@ struct GuideView: View {
     }
 
     func presentMountPicker() {
-        // 原地挂载：选文件夹本身，不复制，外部数据里直接打开原文件夹
-        DocPicker.present(types: [.directory, .folder], multiple: false, asCopy: false) { urls in
-            guard let url = urls.first else { return }
-            if MountedFolders.add(url) {
-                mounted = MountedFolders.load()
-                segment = 1
-                importMessage = "已挂载「\(url.lastPathComponent)」，在外部数据里打开"
-            } else {
-                importMessage = "挂载失败，这个文件夹拿不到长期访问权限，换个文件夹试试"
-            }
+        // 原地挂载走 SwiftUI 文件选择器，根目录也能选
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            importIsFolder = true
+            showImporter = true
         }
     }
 
@@ -470,7 +464,7 @@ struct GuideView: View {
             importMessage = "挂载失败：\(error.localizedDescription)"
         case .success(let urls):
             guard let url = urls.first else { return }
-            if MountedFolders.addCopy(url) {
+            if MountedFolders.add(url) {
                 mounted = MountedFolders.load()
                 segment = 1
                 importMessage = "已挂载「\(url.lastPathComponent)」，在外部数据里打开"
