@@ -142,10 +142,6 @@ struct EditMenuExtras: View {
                 Label("显示隐藏文件", systemImage: "eye")
             }
         }
-        Divider()
-        Button { onMount() } label: {
-            Label("挂载文件夹", systemImage: "folder.badge.gearshape")
-        }
     }
 }
 

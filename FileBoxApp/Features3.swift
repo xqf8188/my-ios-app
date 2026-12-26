@@ -380,39 +380,6 @@ struct GuideView: View {
 
     var externalList: some View {
         List {
-            Section("已挂载的系统文件夹") {
-                if mounted.isEmpty {
-                    Text("还没有挂载。点右上角编辑里的挂载文件夹，在文件 App 里选一个文件夹。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(mounted) { folder in
-                    if let url = folder.url {
-                        NavigationLink {
-                            FolderView(dir: url, title: folder.name)
-                        } label: {
-                            Label(folder.name, systemImage: "folder.fill")
-                        }
-                    } else {
-                        Label("\(folder.name)（已失效，重新挂载）", systemImage: "folder.badge.questionmark")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .onDelete { offsets in
-                    MountedFolders.remove(at: offsets)
-                    mounted = MountedFolders.load()
-                }
-                Button {
-                    presentMountPicker()
-                } label: {
-                    Label("挂载文件夹", systemImage: "folder.badge.plus")
-                }
-                Button {
-                    presentMountFilesPicker()
-                } label: {
-                    Label("挂载文件（复制）", systemImage: "doc.on.doc")
-                }
-            }
             Section("外部数据") {
                 NavigationLink {
                     FolderView(dir: FileStore.documents, title: "本机文件")
