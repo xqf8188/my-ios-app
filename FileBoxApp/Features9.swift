@@ -156,6 +156,12 @@ struct MountedFolder: Identifiable, Codable {
     let bookmark: Data
     var id: String { name + "\(bookmark.count)" }
     var url: URL? {
+        // 复制式挂载存在 Shu 自己的挂载目录，重装后容器路径会变，
+        // 书签解析失败时按名字到挂载目录里找
+        let local = FileStore.documents
+            .appendingPathComponent("挂载文件夹", isDirectory: true)
+            .appendingPathComponent(name, isDirectory: true)
+        if FileManager.default.fileExists(atPath: local.path) { return local }
         var stale = false
         guard let resolved = try? URL(resolvingBookmarkData: bookmark,
                                       options: [],
