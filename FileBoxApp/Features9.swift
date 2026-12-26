@@ -323,13 +323,13 @@ enum FolderPickerPresenter {
 enum DocPicker {
     private static var delegate: PickerDelegate?
 
-    static func present(types: [UTType], multiple: Bool, onPick: @escaping ([URL]) -> Void) {
+    static func present(types: [UTType], multiple: Bool, asCopy: Bool = true, onPick: @escaping ([URL]) -> Void) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
             guard let top = topViewController(), top.view.window != nil else {
                 onPick([])
                 return
             }
-            let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: asCopy)
             picker.allowsMultipleSelection = multiple
             let handler = PickerDelegate { urls in
                 delegate = nil

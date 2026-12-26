@@ -380,6 +380,11 @@ struct GuideView: View {
                 } label: {
                     Label("挂载系统文件夹", systemImage: "folder.badge.plus")
                 }
+                Button {
+                    presentMountFilesPicker()
+                } label: {
+                    Label("挂载文件（复制）", systemImage: "doc.on.doc")
+                }
             }
             Section("外部数据") {
                 Label("本机文件", systemImage: "iphone")
@@ -436,7 +441,21 @@ struct GuideView: View {
     }
 
     func presentMountPicker() {
-        // 企业证书下选文件夹类型一弹就闪退，改多选文件挂载
+        // 原地挂载：选文件夹本身，不复制，外部数据里直接打开原文件夹
+        DocPicker.present(types: [.folder], multiple: false, asCopy: false) { urls in
+            guard let url = urls.first else { return }
+            if MountedFolders.add(url) {
+                mounted = MountedFolders.load()
+                segment = 1
+                importMessage = "已挂载「\(url.lastPathComponent)」，在外部数据里打开"
+            } else {
+                importMessage = "挂载失败，这个文件夹拿不到长期访问权限，换个文件夹试试"
+            }
+        }
+    }
+
+    func presentMountFilesPicker() {
+        // 复制挂载：多选文件复制进 Shu
         DocPicker.present(types: [.item], multiple: true) { urls in
             guard !urls.isEmpty else { return }
             pendingMountURLs = urls
