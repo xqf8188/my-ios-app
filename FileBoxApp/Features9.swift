@@ -194,11 +194,38 @@ enum MountedFolders {
         let root = FileStore.documents.appendingPathComponent("挂载文件夹", isDirectory: true)
         try? fm.createDirectory(at: root, withIntermediateDirectories: true)
         let dest = FileStore.uniqueURL(in: root, name: url.lastPathComponent)
-        do {
-            try fm.copyItem(at: url, to: dest)
-        } catch {
-            return false
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        // iCloud 文件夹先触发全部文件下载，再协调复制
+        if let en = fm.enumerator(at: url, includingPropertiesForKeys: [.isUbiquitousItemKey]) {
+            for case let item as URL in en {
+                try? fm.startDownloadingUbiquitousItem(at: item)
+            }
         }
+        var coordError: NSError?
+        var copyOK = false
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [.withoutChanges], error: &coordError) { readURL in
+            copyOK = (try? fm.copyItem(at: readURL, to: dest)) != nil
+        }
+        if !copyOK {
+            // 协调复制失败时逐个文件复制，能拷多少是多少
+            try? fm.createDirectory(at: dest, withIntermediateDirectories: true)
+            if let en = fm.enumerator(at: url, includingPropertiesForKeys: [.isDirectoryKey]) {
+                for case let item as URL in en {
+                    let rel = item.path.replacingOccurrences(of: url.path + "/", with: "")
+                    let target = dest.appendingPathComponent(rel)
+                    let isDir = (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+                    if isDir {
+                        try? fm.createDirectory(at: target, withIntermediateDirectories: true)
+                    } else {
+                        try? fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                        try? fm.copyItem(at: item, to: target)
+                    }
+                }
+            }
+            copyOK = fm.fileExists(atPath: dest.path)
+        }
+        if !copyOK { return false }
         guard let bookmark = try? dest.bookmarkData(options: [],
                                                     includingResourceValuesForKeys: nil,
                                                     relativeTo: nil) else { return false }
