@@ -1,4 +1,5 @@
 import SwiftUI
+import WebKit
 import UIKit
 import PDFKit
 import AVFoundation
@@ -353,11 +354,12 @@ enum FileConverter {
         let asset = AVURLAsset(url: url)
         guard let duration = try? await asset.load(.duration) else { return (nil, "视频读取失败") }
         let seconds = min(CMTimeGetSeconds(duration), 10)
-        let fps = 8.0
+        let quality = UserDefaults.standard.string(forKey: "gifQuality") ?? "质量高"
+        let fps = quality == "质量高" ? 12.0 : (quality == "质量中" ? 8.0 : 5.0)
         let frameCount = max(1, Int(seconds * fps))
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: 480, height: 480)
+        generator.maximumSize = quality == "质量高" ? CGSize(width: 640, height: 640) : CGSize(width: 360, height: 360)
         guard let dest = CGImageDestinationCreateWithURL(out as CFURL, UTType.gif.identifier as CFString, frameCount, nil) else {
             return (nil, "GIF 创建失败")
         }
@@ -366,7 +368,17 @@ enum FileConverter {
         var added = 0
         for i in 0..<frameCount {
             let time = CMTime(seconds: Double(i) / fps, preferredTimescale: 600)
-            if let img = try? await generator.image(at: time).image {
+            if var img = try? await generator.image(at: time).image {
+                let colorMode = UserDefaults.standard.string(forKey: "gifColor") ?? "全彩"
+                if colorMode == "灰度" || colorMode == "黑白" {
+                    let ci = CIImage(cgImage: img)
+                    let filter = CIFilter(name: "CIPhotoEffectMono")!
+                    filter.setValue(ci, forKey: kCIInputImageKey)
+                    if let out = filter.outputImage,
+                       let gray = CIContext().createCGImage(out, from: out.extent) {
+                        img = gray
+                    }
+                }
                 let frameProps = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 1.0 / fps]] as CFDictionary
                 CGImageDestinationAddImage(dest, img, frameProps)
                 added += 1
@@ -551,7 +563,9 @@ struct RichPreviewView: View {
         return codeExts.contains(ext) || imageExts.contains(ext)
             || ["pdf","epub","mobi","azw","azw3","chm","djvu","sketch","xd","psd","kra","ora","ai","eps","ps",
                 "lottie","json","svga","tgs","flif","cdr","mindnode","ipynb","ttf","otf","woff","woff2",
-                "cer","crt","der","pem","p12","mp4","mov","m4v","mp3","m4a","wav","flac","docx","xlsx","pptx","mhtml","mht"].contains(ext)
+                "cer","crt","der","pem","p12","mp4","mov","m4v","mp3","m4a","wav","flac","docx","xlsx","pptx","mhtml","mht",
+                "doc","xls","ppt","rtf","pages","numbers","key","wps","et","dps","odt","ods","odp","ott","ots","otp",
+                "fb2","xps","oxps","cbz","vcf","ics","eml","tex","org","rst","adoc"].contains(ext)
     }
     var isLottieJSON: Bool {
         guard let data = try? Data(contentsOf: url),
@@ -582,6 +596,13 @@ struct RichPreviewView: View {
                 SVGAPlayerView(url: url)
             } else if ["mobi","azw","azw3","djvu","cdr","chm"].contains(ext) {
                 EbookPreview(url: url)
+            } else if ext == "html" || ext == "htm",
+                      UserDefaults.standard.string(forKey: "htmlPreview") == "网页" {
+                WebPreview(url: url)
+            } else if ["doc","xls","ppt","rtf","pages","numbers","key","wps","et","dps","docx","xlsx","pptx",
+                        "odt","ods","odp","ott","ots","otp","fb2","xps","oxps","cbz","vcf","ics","eml",
+                        "tex","org","rst","adoc"].contains(ext) {
+                DocumentPreview(url: url)
             } else if Self.codeExts.contains(ext) || ["ipynb","mhtml","mht","eps","ps","djvu","chm","mobi","azw","azw3","cdr","flif","p12"].contains(ext) {
                 TextPreview(url: url)
             } else {
@@ -863,11 +884,17 @@ struct TextPreview: View {
     let url: URL
     var note: String?
     @State private var content: AttributedString?
+    @State private var truncated = false
+
     var body: some View {
-        ScrollView([.vertical, .horizontal]) {
+        ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 12) {
                 if let note {
                     Text(note).font(.caption).foregroundStyle(.secondary)
+                }
+                if truncated {
+                    Text("文件较大，只显示前面部分，点右上角编辑看全文")
+                        .font(.caption).foregroundStyle(.orange)
                 }
                 Text(content ?? AttributedString("读取中…"))
                     .font(.system(.caption, design: .monospaced))
@@ -876,23 +903,31 @@ struct TextPreview: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding()
-            .frame(minWidth: UIScreen.main.bounds.width - 32, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 16))
             .padding()
         }
         .background(Color(.secondarySystemBackground))
-        .task {
-            if content == nil {
-                content = await Task.detached(priority: .userInitiated) { highlighted() }.value
-            }
+        .task(id: url.path) {
+            let result = await Task.detached(priority: .userInitiated) {
+                Self.makeContent(url: url)
+            }.value
+            content = result.0
+            truncated = result.1
         }
     }
-    func highlighted() -> AttributedString {
-        var text = loadText()
-        if text.count > 60000 { text = String(text.prefix(60000)) + "\n…（已截断）" }
+
+    // 大文件不做逐词高亮（会卡死空白），只显示纯文本；超长截断显示
+    static func makeContent(url: URL) -> (AttributedString, Bool) {
+        var text = loadText(url: url)
+        var truncated = false
+        if text.count > 120000 {
+            text = String(text.prefix(120000))
+            truncated = true
+        }
         var result = AttributedString(text)
         result.foregroundColor = .primary
-        // 关键字高亮
+        guard text.count <= 20000 else { return (result, truncated) }
         let keywords = ["func","var","let","class","struct","import","return","if","else","for","while",
                         "function","const","def","public","private","static","void","int","string","true","false","null","nil"]
         for keyword in keywords {
@@ -903,17 +938,19 @@ struct TextPreview: View {
                 searchRange = range.upperBound..<result.endIndex
             }
         }
-        // 字符串高亮
         var searchRange = result.startIndex..<result.endIndex
-        while let open = result[searchRange].range(of: "\"") {
+        var guardCount = 0
+        while let open = result[searchRange].range(of: "\""), guardCount < 2000 {
+            guardCount += 1
             let after = open.upperBound..<result.endIndex
             guard let close = result[after].range(of: "\"") else { break }
             result[open.lowerBound..<close.upperBound].foregroundColor = .orange
             searchRange = close.upperBound..<result.endIndex
         }
-        return result
+        return (result, truncated)
     }
-    func loadText() -> String {
+
+    static func loadText(url: URL) -> String {
         let ext = url.pathExtension.lowercased()
         guard let data = try? Data(contentsOf: url) else { return "读取失败" }
         if ext == "tgs" {
@@ -926,12 +963,12 @@ struct TextPreview: View {
                let text = String(data: json, encoding: .utf8) { return text }
         }
         if ext == "json" || ext == "lottie" {
-            if let obj = try? JSONSerialization.jsonObject(with: data),
+            if data.count <= 200000,
+               let obj = try? JSONSerialization.jsonObject(with: data),
                let json = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys]),
                let text = String(data: json, encoding: .utf8) { return text }
         }
         if let text = FileConverter.readText(url) { return text }
-        // 二进制 hex
         var hex = "二进制数据（\(data.count) 字节）\n"
         for offset in stride(from: 0, to: min(data.count, 4096), by: 16) {
             let chunk = data.subdata(in: offset..<min(offset + 16, data.count))
@@ -956,4 +993,14 @@ enum GzipArchivePreview {
         guard pos < data.count - 8 else { throw ArchiveEngine.err("gzip 损坏") }
         return try ArchiveEngine.appleDecompress(data.subdata(in: pos..<(data.count - 8)), COMPRESSION_ZLIB)
     }
+}
+
+struct WebPreview: UIViewRepresentable {
+    let url: URL
+    func makeUIView(context: Context) -> WKWebView {
+        let view = WKWebView()
+        view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        return view
+    }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
 }

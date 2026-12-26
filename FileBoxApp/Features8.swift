@@ -19,6 +19,7 @@ struct ArchivePreviewView: View {
     @State private var shareURL: URL?
     @State private var message = ""
     @State private var tempDir: URL?
+    @State private var currentDir: URL?
 
     var extLabel: String {
         let name = url.lastPathComponent.lowercased()
@@ -150,18 +151,34 @@ struct ArchivePreviewView: View {
         .frame(width: 128, height: 160)
     }
 
+    // 当前层级的文件和文件夹（点文件夹进入，点文件查看）
+    var currentEntries: [FileEntry] {
+        let dir = currentDir ?? tempDir
+        guard let dir else { return [] }
+        return entries.filter { $0.url.deletingLastPathComponent().path == dir.path }
+            .sorted {
+                if $0.isDirectory != $1.isDirectory { return $0.isDirectory }
+                return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
+    }
+
     var contentsList: some View {
         VStack(spacing: 0) {
             HStack {
                 Button {
-                    showContents = false
+                    if let currentDir, let tempDir, currentDir.path != tempDir.path {
+                        self.currentDir = currentDir.deletingLastPathComponent()
+                    } else {
+                        showContents = false
+                    }
                 } label: {
                     Label("返回", systemImage: "chevron.left")
                 }
                 Spacer()
-                Text("\(fileCount) 份文件")
+                Text(currentDir?.lastPathComponent ?? "\(fileCount) 份文件")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 Button {
                     Task { await extractToDocuments() }
                 } label: {
@@ -171,14 +188,18 @@ struct ArchivePreviewView: View {
             }
             .padding(.horizontal)
             .padding(.vertical, 10)
-            List(entries) { entry in
+            List(currentEntries) { entry in
                 Button {
-                    if !entry.isDirectory { previewURL = entry.url }
+                    if entry.isDirectory {
+                        currentDir = entry.url
+                    } else {
+                        previewURL = entry.url
+                    }
                 } label: {
                     HStack(spacing: 12) {
                         FileThumbnail(entry: entry, size: 36)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(relativePaths[entry.url.path] ?? entry.name)
+                            Text(entry.name)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                             Text(entry.isDirectory ? "文件夹" : entry.sizeText)
@@ -186,11 +207,9 @@ struct ArchivePreviewView: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        if !entry.isDirectory {
-                            Image(systemName: "chevron.right")
-                                .font(.caption)
-                                .foregroundStyle(.tertiary)
-                        }
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
                     }
                     .contentShape(Rectangle())
                 }
@@ -228,6 +247,7 @@ struct ArchivePreviewView: View {
             }
             entries = found
             relativePaths = rel
+            currentDir = dir
             loaded = true
             errorText = ""
             if reveal { showContents = true }

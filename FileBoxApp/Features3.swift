@@ -31,7 +31,7 @@ enum Categories {
         FileCategory(name: "脚本配置", icon: "chevron.left.forwardslash.chevron.right",
                      extensions: ["js", "py", "sh", "lua", "json", "xml", "html", "css", "swift", "dart"]),
         FileCategory(name: "压缩文档", icon: "archivebox.fill",
-                     extensions: ["zip","rar","7z","tar","tgz","gz","bz","bz2","tbz","xz","txz","xar","xip","lz4","tlz","cpio","cpgz","zst","br","iso","udf","nrg","cab","wim","dmg","vhd","vmdk","qcow","qcow2","deb","rpm","crx","xpi","ar","001"]),
+                     extensions: ["zip","rar","7z","tar","tgz","gz","bz","bz2","tbz","xz","txz","xar","xip","lz4","tlz","cpio","cpgz","zst","br","iso","udf","nrg","cab","wim","dmg","vhd","vmdk","qcow","qcow2","deb","rpm","crx","xpi","ar","001","ipa","apk"]),
         FileCategory(name: "镜像文件", icon: "opticaldiscdrive.fill",
                      extensions: ["iso", "dmg", "img", "vmdk", "qcow2"]),
     ]
@@ -1282,7 +1282,7 @@ struct MoreView: View {
                         }
                         .navigationTitle("使用帮助")
                     }
-                    Link("反馈 bug 或建议", destination: URL(string: "mailto:")!)
+                    ShareLink(item: "Shu 反馈：") { Text("反馈 bug 或建议") }
                     NavigationLink("隐私政策") {
                         ScrollView {
                             Text("Shu不收集、不上传你的文件和个人信息。Wi-Fi 传输只在你的局域网内进行。下载功能只访问你输入的链接。")
