@@ -77,6 +77,9 @@ struct GuideView: View {
     @State private var importIsFolder = false
     @State private var mounted: [MountedFolder] = []
     @State private var showMountPicker = false
+    @State private var pendingMountURLs: [URL] = []
+    @State private var mountName = ""
+    @State private var showMountName = false
     @State private var showPhotoPicker = false
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showNewFolder = false
@@ -163,6 +166,23 @@ struct GuideView: View {
                 TextField("文件夹名称", text: $newFolderName)
                 Button("取消", role: .cancel) { newFolderName = "" }
                 Button("创建") { createFolder() }
+            }
+            .alert("挂载文件夹名", isPresented: $showMountName) {
+                TextField("给这个挂载起个名", text: $mountName)
+                Button("取消", role: .cancel) { pendingMountURLs = [] }
+                Button("挂载") {
+                    let name = mountName.trimmingCharacters(in: .whitespaces)
+                    if MountedFolders.addCopyFiles(pendingMountURLs, name: name.isEmpty ? "挂载文件夹" : name) {
+                        mounted = MountedFolders.load()
+                        segment = 1
+                        importMessage = "已挂载 \(pendingMountURLs.count) 个文件，在外部数据里打开"
+                    } else {
+                        importMessage = "挂载失败，换几个文件试试"
+                    }
+                    pendingMountURLs = []
+                }
+            } message: {
+                Text("已选 \(pendingMountURLs.count) 个文件，复制进 Shu 挂载目录")
             }
             .alert("导入", isPresented: Binding(
                 get: { importMessage != nil },
@@ -416,8 +436,12 @@ struct GuideView: View {
     }
 
     func presentMountPicker() {
-        DocPicker.present(types: [.folder], multiple: false) { urls in
-            if let url = urls.first { mountFolder(.success([url])) }
+        // 企业证书下选文件夹类型一弹就闪退，改多选文件挂载
+        DocPicker.present(types: [.item], multiple: true) { urls in
+            guard !urls.isEmpty else { return }
+            pendingMountURLs = urls
+            mountName = ""
+            showMountName = true
         }
     }
 

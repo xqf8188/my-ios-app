@@ -235,6 +235,31 @@ enum MountedFolders {
         return true
     }
 
+    // 挂载一组文件：企业证书下选文件夹类型会闪退，改选文件多选，
+    // 复制进挂载目录下以 name 命名的文件夹并登记。
+    static func addCopyFiles(_ urls: [URL], name: String) -> Bool {
+        let fm = FileManager.default
+        let root = FileStore.documents.appendingPathComponent("挂载文件夹", isDirectory: true)
+        try? fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let dest = FileStore.uniqueURL(in: root, name: name.isEmpty ? "挂载文件夹" : name)
+        try? fm.createDirectory(at: dest, withIntermediateDirectories: true)
+        var ok = 0
+        for url in urls {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let target = FileStore.uniqueURL(in: dest, name: url.lastPathComponent)
+            if (try? fm.copyItem(at: url, to: target)) != nil { ok += 1 }
+        }
+        guard ok > 0,
+              let bookmark = try? dest.bookmarkData(options: [],
+                                                    includingResourceValuesForKeys: nil,
+                                                    relativeTo: nil) else { return false }
+        var list = load().filter { $0.name != dest.lastPathComponent }
+        list.append(MountedFolder(name: dest.lastPathComponent, bookmark: bookmark))
+        save(list)
+        return true
+    }
+
     static func remove(at offsets: IndexSet) {
         var list = load()
         list.remove(atOffsets: offsets)
@@ -281,7 +306,7 @@ struct FileGridCell: View {
 // 避免菜单还没收起就呈现选择器导致的闪退/无反应。失败回调 nil 并说明。
 enum FolderPickerPresenter {
     static func present(onPick: @escaping (URL?) -> Void) {
-        DocPicker.present(types: [.folder], multiple: false) { urls in
+        DocPicker.present(types: [.item], multiple: true) { urls in
             onPick(urls.first)
         }
     }
