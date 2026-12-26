@@ -130,7 +130,7 @@ struct GuideView: View {
             .background { ShuGuideBackground() }
             .navigationBarHidden(true)
             .fileImporter(isPresented: $showImporter,
-                          allowedContentTypes: importIsFolder ? [.directory, .folder] : [.item],
+                          allowedContentTypes: importIsFolder ? [.folder] : [.item],
                           allowsMultipleSelection: !importIsFolder) { result in
                 if importIsFolder {
                     mountFolder(result)
@@ -468,19 +468,11 @@ struct GuideView: View {
     }
 
     func presentMountPicker() {
-        // 原地挂载走原生选择器（导入同通道），只选文件夹，不复制
-        DocPicker.present(types: [.folder], multiple: false, asCopy: false, directory: FileStore.documents) { urls in
-            guard let url = urls.first else {
-                importMessage = "挂载没选中文件夹：进到要挂载的文件夹里再点打开"
-                return
-            }
-            if MountedFolders.add(url) {
-                mounted = MountedFolders.load()
-                segment = 1
-                importMessage = "已挂载「\(url.lastPathComponent)」，路径 \(url.path)，在外部数据里打开"
-            } else {
-                importMessage = "选中了「\(url.lastPathComponent)」但书签保存失败，路径 \(url.path)"
-            }
+        // 参考 LocalMount 修复版：直接用 SwiftUI fileImporter 选文件夹，
+        // 不把 UIKit 选择器嵌套进 sheet；挂载后保持访问权限（1.0.28）
+        importIsFolder = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            showImporter = true
         }
     }
 
