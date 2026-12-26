@@ -442,7 +442,7 @@ struct GuideView: View {
 
     func presentMountPicker() {
         // 原地挂载：选文件夹本身，不复制，外部数据里直接打开原文件夹
-        DocPicker.present(types: [.folder], multiple: false, asCopy: false) { urls in
+        DocPicker.present(types: [.directory, .folder], multiple: false, asCopy: false) { urls in
             guard let url = urls.first else { return }
             if MountedFolders.add(url) {
                 mounted = MountedFolders.load()
