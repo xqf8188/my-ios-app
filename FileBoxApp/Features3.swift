@@ -91,6 +91,7 @@ struct GuideView: View {
     @State private var showScanner = false
     @State private var sortByName = (UserDefaults.standard.object(forKey: "sortByName") as? Bool) ?? true
     @State private var showReorder = false
+    @AppStorage("appearanceMode") private var appearanceMode = "system"
     @State private var categoryOrder: [String] =
         UserDefaults.standard.stringArray(forKey: "categoryOrder") ?? []
 
@@ -210,6 +211,30 @@ struct GuideView: View {
             Text("指南")
                 .font(.title3)
                 .foregroundStyle(.primary)
+            Menu {
+                Button {
+                    appearanceMode = "system"
+                } label: {
+                    Label("跟随系统", systemImage: appearanceMode == "system" ? "checkmark.circle.fill" : "circle.lefthalf.filled")
+                }
+                Button {
+                    appearanceMode = "light"
+                } label: {
+                    Label("日间", systemImage: appearanceMode == "light" ? "checkmark.sun.max.fill" : "sun.max")
+                }
+                Button {
+                    appearanceMode = "dark"
+                } label: {
+                    Label("夜间", systemImage: appearanceMode == "dark" ? "checkmark.moon.fill" : "moon")
+                }
+            } label: {
+                Image(systemName: appearanceMode == "dark" ? "moon" : "sun.max")
+                    .font(.system(size: 17))
+                    .foregroundStyle(.primary)
+                    .frame(width: 36, height: 36)
+                    .background(.ultraThinMaterial, in: Circle())
+                    .overlay(Circle().stroke(Color.primary.opacity(0.15), lineWidth: 0.7))
+            }
             Picker("", selection: $segment) {
                 Text("Shu 文件").tag(0)
                 Text("外部数据").tag(1)

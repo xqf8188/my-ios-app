@@ -594,6 +594,8 @@ struct RichPreviewView: View {
 
 struct ImagePreview: View {
     let url: URL
+    @State private var image: UIImage?
+    @State private var failed = false
     @State private var scale: CGFloat = 1
     @State private var lastScale: CGFloat = 1
     @State private var offset: CGSize = .zero
@@ -602,19 +604,15 @@ struct ImagePreview: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                if let data = try? Data(contentsOf: url), let image = UIImage(data: data) {
+                if let image {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFit()
                         .frame(width: geo.size.width, height: geo.size.height)
-                } else if let src = CGImageSourceCreateWithURL(url as CFURL, nil),
-                          let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) {
-                    Image(decorative: cg, scale: 1)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: geo.size.width, height: geo.size.height)
-                } else {
+                } else if failed {
                     ContentUnavailableView("图片无法预览", systemImage: "photo")
+                } else {
+                    ProgressView()
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -658,6 +656,21 @@ struct ImagePreview: View {
             }
         }
         .clipped()
+        .task(id: url.path) {
+            // 后台降采样到屏幕尺寸，左右滑动不卡
+            let loaded: UIImage? = await Task.detached(priority: .userInitiated) {
+                guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+                let options: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 1600,
+                    kCGImageSourceCreateThumbnailWithTransform: true
+                ]
+                guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary) else { return nil }
+                return UIImage(cgImage: cg)
+            }.value
+            image = loaded
+            failed = loaded == nil
+        }
     }
 }
 
@@ -849,25 +862,36 @@ struct AnimationPreview: View {
 struct TextPreview: View {
     let url: URL
     var note: String?
+    @State private var content: AttributedString?
     var body: some View {
         ScrollView([.vertical, .horizontal]) {
             VStack(alignment: .leading, spacing: 12) {
                 if let note {
                     Text(note).font(.caption).foregroundStyle(.secondary)
                 }
-                Text(highlighted())
+                Text(content ?? AttributedString("读取中…"))
                     .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.primary)
                     .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding()
-            .glassCard()
+            .frame(minWidth: UIScreen.main.bounds.width - 32, alignment: .leading)
+            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 16))
             .padding()
+        }
+        .background(Color(.secondarySystemBackground))
+        .task {
+            if content == nil {
+                content = await Task.detached(priority: .userInitiated) { highlighted() }.value
+            }
         }
     }
     func highlighted() -> AttributedString {
         var text = loadText()
         if text.count > 60000 { text = String(text.prefix(60000)) + "\n…（已截断）" }
         var result = AttributedString(text)
+        result.foregroundColor = .primary
         // 关键字高亮
         let keywords = ["func","var","let","class","struct","import","return","if","else","for","while",
                         "function","const","def","public","private","static","void","int","string","true","false","null","nil"]

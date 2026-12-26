@@ -767,6 +767,7 @@ struct PreviewSheet: View {
     @State private var current: URL
     @State private var showImageEdit = false
     @State private var showVideoEdit = false
+    @State private var showTextEdit = false
 
     init(url: URL) {
         self.url = url
@@ -794,6 +795,19 @@ struct PreviewSheet: View {
         return media.contains(url) ? media : [url]
     }
 
+    // 只渲染当前和左右各一张，滑动流畅
+    var windowSiblings: [URL] {
+        guard let index = siblings.firstIndex(of: current) else { return siblings }
+        let start = max(index - 1, 0)
+        let end = min(index + 2, siblings.count)
+        return Array(siblings[start..<end])
+    }
+
+    var isText: Bool {
+        ["js","ts","json","txt","md","html","css","xml","csv","log","swift","py","java","c","cpp","h","sh","yml","yaml","plist","ini","conf","svg"]
+            .contains(current.pathExtension.lowercased())
+    }
+
     @ViewBuilder
     func page(_ u: URL) -> some View {
         if ArchiveEngine.isArchive(u) {
@@ -810,7 +824,7 @@ struct PreviewSheet: View {
             Group {
                 if siblings.count > 1 {
                     TabView(selection: $current) {
-                        ForEach(siblings, id: \.path) { u in
+                        ForEach(windowSiblings, id: \.path) { u in
                             page(u).tag(u)
                         }
                     }
@@ -838,12 +852,20 @@ struct PreviewSheet: View {
                             Button("编辑") { showVideoEdit = true }
                         }
                     }
+                    if isText {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("编辑") { showTextEdit = true }
+                        }
+                    }
                 }
                 .sheet(isPresented: $showImageEdit) {
                     ImageEditView(url: current)
                 }
                 .sheet(isPresented: $showVideoEdit) {
                     VideoEditView(url: current)
+                }
+                .sheet(isPresented: $showTextEdit) {
+                    TextEditView(url: current)
                 }
         }
     }
