@@ -387,12 +387,26 @@ struct GuideView: View {
                 }
             }
             Section("外部数据") {
-                Label("本机文件", systemImage: "iphone")
-                Label("局域网 Wi-Fi 传输", systemImage: "wifi")
-                Label("WebDAV（待补）", systemImage: "server.rack")
-                    .foregroundStyle(.secondary)
-                Label("iCloud 云盘（签名限制）", systemImage: "icloud")
-                    .foregroundStyle(.secondary)
+                NavigationLink {
+                    FolderView(dir: FileStore.documents, title: "本机文件")
+                } label: {
+                    Label("本机文件", systemImage: "iphone")
+                }
+                NavigationLink {
+                    TransferView()
+                } label: {
+                    Label("局域网 Wi-Fi 传输", systemImage: "wifi")
+                }
+                NavigationLink {
+                    WebDAVListView()
+                } label: {
+                    Label("WebDAV", systemImage: "server.rack")
+                }
+                NavigationLink {
+                    ICloudView()
+                } label: {
+                    Label("iCloud 云盘", systemImage: "icloud")
+                }
             }
         }
         .listStyle(.plain)
