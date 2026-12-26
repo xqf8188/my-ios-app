@@ -167,7 +167,7 @@ struct MountedFolder: Identifiable, Codable {
                                    relativeTo: nil,
                                    bookmarkDataIsStale: &stale),
            FileManager.default.fileExists(atPath: resolved.path) {
-            _ = resolved.startAccessingSecurityScopedResource()
+            MountedFolders.keepScope(resolved)
             return resolved
         }
         if FileManager.default.fileExists(atPath: local.path) { return local }
@@ -184,9 +184,18 @@ enum MountedFolders {
         return list
     }
 
+    // 参考 LocalMount：挂载期间保持安全作用域开启，不立刻 stop
+    static var activeScopes: [String: URL] = [:]
+
+    static func keepScope(_ url: URL) {
+        if activeScopes[url.path] == nil,
+           url.startAccessingSecurityScopedResource() {
+            activeScopes[url.path] = url
+        }
+    }
+
     static func add(_ url: URL) -> Bool {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        keepScope(url)
         guard let bookmark = try? url.bookmarkData(options: [],
                                                    includingResourceValuesForKeys: nil,
                                                    relativeTo: nil) else { return false }
