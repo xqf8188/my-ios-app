@@ -416,15 +416,10 @@ struct GuideView: View {
     }
 
     func presentMountPicker() {
-        FolderPickerPresenter.present { url in
-            guard let url else { return }
-            if MountedFolders.addCopy(url) {
-                mounted = MountedFolders.load()
-                segment = 1
-                importMessage = "已挂载「\(url.lastPathComponent)」，在外部数据里打开"
-            } else {
-                importMessage = "挂载失败，这个文件夹拿不到长期访问权限，换个文件夹试试"
-            }
+        // 走 SwiftUI fileImporter（和导入文件同一条已验证能用的路），等菜单收起再弹
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            importIsFolder = true
+            showImporter = true
         }
     }
 
