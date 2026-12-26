@@ -151,7 +151,7 @@ struct EditMenuExtras: View {
 
 // MARK: - 挂载系统文件夹（文件 App 里选文件夹，书签保存，重启还在）
 
-struct MountedFolder: Identifiable {
+struct MountedFolder: Identifiable, Codable {
     let name: String
     let bookmark: Data
     var id: String { name + "\(bookmark.count)" }
@@ -170,12 +170,9 @@ enum MountedFolders {
     private static let key = "mountedFolders"
 
     static func load() -> [MountedFolder] {
-        guard let raw = UserDefaults.standard.array(forKey: key) as? [[String: Any]] else { return [] }
-        return raw.compactMap { item in
-            guard let name = item["name"] as? String,
-                  let bookmark = item["bookmark"] as? Data else { return nil }
-            return MountedFolder(name: name, bookmark: bookmark)
-        }
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let list = try? JSONDecoder().decode([MountedFolder].self, from: data) else { return [] }
+        return list
     }
 
     static func add(_ url: URL) -> Bool {
@@ -197,8 +194,9 @@ enum MountedFolders {
     }
 
     private static func save(_ list: [MountedFolder]) {
-        let raw: [[String: Any]] = list.map { ["name": $0.name, "bookmark": $0.bookmark] }
-        UserDefaults.standard.set(raw, forKey: key)
+        if let data = try? JSONEncoder().encode(list) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
     }
 }
 
@@ -231,31 +229,49 @@ struct FileGridCell: View {
 }
 
 
-// 系统文件夹选择器（UIKit，选文件夹挂载，比 SwiftUI fileImporter 稳定）
-struct FolderPicker: UIViewControllerRepresentable {
-    var onPick: (URL) -> Void
-    @Environment(\.dismiss) private var dismiss
+// 系统文件夹选择器：直接用 UIKit 从最上层页面弹出，不走 SwiftUI sheet，
+// 避免菜单还没收起就呈现选择器导致的闪退/无反应。失败回调 nil 并说明。
+enum FolderPickerPresenter {
+    private static var delegate: PickerDelegate?
 
-    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
-        picker.delegate = context.coordinator
-        picker.allowsMultipleSelection = false
-        return picker
-    }
-    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
-    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
-
-    final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        let parent: FolderPicker
-        init(parent: FolderPicker) { self.parent = parent }
-        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-            if let url = urls.first {
-                parent.onPick(url)
+    static func present(onPick: @escaping (URL?) -> Void) {
+        // 等菜单收起动画结束再弹出
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            guard let top = topViewController() else {
+                onPick(nil)
+                return
             }
-            parent.dismiss()
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
+            picker.allowsMultipleSelection = false
+            let handler = PickerDelegate { url in
+                delegate = nil
+                onPick(url)
+            }
+            delegate = handler
+            picker.delegate = handler
+            top.present(picker, animated: true)
+        }
+    }
+
+    private static func topViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = scenes.flatMap { $0.windows }.first { $0.isKeyWindow }
+            ?? scenes.flatMap { $0.windows }.first
+        var top = window?.rootViewController
+        while let presented = top?.presentedViewController {
+            top = presented
+        }
+        return top
+    }
+
+    private final class PickerDelegate: NSObject, UIDocumentPickerDelegate {
+        let completion: (URL?) -> Void
+        init(completion: @escaping (URL?) -> Void) { self.completion = completion }
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            completion(urls.first)
         }
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-            parent.dismiss()
+            completion(nil)
         }
     }
 }

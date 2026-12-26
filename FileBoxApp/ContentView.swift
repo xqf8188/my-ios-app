@@ -203,13 +203,6 @@ struct FolderView: View {
                 }
             }
         }
-        .sheet(isPresented: $showMountPicker) {
-            FolderPicker { url in
-                message = MountedFolders.add(url)
-                    ? "已挂载「\(url.lastPathComponent)」，回首页外部数据里打开"
-                    : "挂载失败，这个文件夹拿不到长期访问权限"
-            }
-        }
         .photosPicker(isPresented: $showPhotoPicker, selection: $photoItems, matching: .any(of: [.images, .videos]))
         .onChange(of: photoItems) { _, items in
             Task { await importPhotos(items) }
@@ -306,7 +299,14 @@ ToolbarItem(placement: .topBarTrailing) {
                         if FileClipboard.url != nil {
                             Button { pasteFile() } label: { Label("粘贴到这里", systemImage: "doc.on.clipboard") }
                         }
-                        EditMenuExtras { showMountPicker = true }
+                        EditMenuExtras {
+                            FolderPickerPresenter.present { url in
+                                guard let url else { return }
+                                message = MountedFolders.add(url)
+                                    ? "已挂载「\(url.lastPathComponent)」，回首页外部数据里打开"
+                                    : "挂载失败，这个文件夹拿不到长期访问权限，换个文件夹试试"
+                            }
+                        }
                     } label: {
                         Image(systemName: "plus")
                             .font(.title3)
@@ -344,7 +344,14 @@ ToolbarItem(placement: .topBarTrailing) {
                         if FileClipboard.url != nil {
                             Button { pasteFile() } label: { Label("粘贴到这里", systemImage: "doc.on.clipboard") }
                         }
-                        EditMenuExtras { showMountPicker = true }
+                        EditMenuExtras {
+                            FolderPickerPresenter.present { url in
+                                guard let url else { return }
+                                message = MountedFolders.add(url)
+                                    ? "已挂载「\(url.lastPathComponent)」，回首页外部数据里打开"
+                                    : "挂载失败，这个文件夹拿不到长期访问权限，换个文件夹试试"
+                            }
+                        }
                     } label: {
                         Image(systemName: "plus")
                             .font(.title3)

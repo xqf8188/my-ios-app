@@ -140,17 +140,6 @@ struct GuideView: View {
             .sheet(item: $previewURL) { url in
                 PreviewSheet(url: url)
             }
-            .sheet(isPresented: $showMountPicker) {
-                FolderPicker { url in
-                    if MountedFolders.add(url) {
-                        mounted = MountedFolders.load()
-                        segment = 1
-                        importMessage = "已挂载「\(url.lastPathComponent)」，在外部数据里打开"
-                    } else {
-                        importMessage = "挂载失败，这个文件夹拿不到长期访问权限"
-                    }
-                }
-            }
             .sheet(isPresented: $showScanner) {
                 QRScannerView { code in
                     if code.hasPrefix("http") {
@@ -223,7 +212,7 @@ struct GuideView: View {
                     Label("合并本文件夹 PDF", systemImage: "doc.on.doc")
                 }
                 EditMenuExtras {
-                    showMountPicker = true
+                    presentMountPicker()
                 }
             } label: {
                 Text("编辑")
@@ -367,7 +356,7 @@ struct GuideView: View {
                     mounted = MountedFolders.load()
                 }
                 Button {
-                    showMountPicker = true
+                    presentMountPicker()
                 } label: {
                     Label("挂载系统文件夹", systemImage: "folder.badge.plus")
                 }
@@ -424,6 +413,19 @@ struct GuideView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+    }
+
+    func presentMountPicker() {
+        FolderPickerPresenter.present { url in
+            guard let url else { return }
+            if MountedFolders.add(url) {
+                mounted = MountedFolders.load()
+                segment = 1
+                importMessage = "已挂载「\(url.lastPathComponent)」，在外部数据里打开"
+            } else {
+                importMessage = "挂载失败，这个文件夹拿不到长期访问权限，换个文件夹试试"
+            }
+        }
     }
 
     func mountFolder(_ result: Result<[URL], Error>) {
@@ -586,7 +588,14 @@ struct CategoryListView: View {
                             ? "PDF 已合并" : "Shu 文件里 PDF 不足 2 个"
                         files = Categories.files(for: category)
                     } label: { Label("合并本文件夹 PDF", systemImage: "doc.on.doc") }
-                    EditMenuExtras { showMountPicker = true }
+                    EditMenuExtras {
+                        FolderPickerPresenter.present { url in
+                            guard let url else { return }
+                            message = MountedFolders.add(url)
+                                ? "已挂载「\(url.lastPathComponent)」，回首页外部数据里打开"
+                                : "挂载失败，这个文件夹拿不到长期访问权限，换个文件夹试试"
+                        }
+                    }
                 } label: {
                     Image(systemName: "plus").font(.title3)
                 }
@@ -609,13 +618,6 @@ struct CategoryListView: View {
                 } else {
                     message = code
                 }
-            }
-        }
-        .sheet(isPresented: $showMountPicker) {
-            FolderPicker { url in
-                message = MountedFolders.add(url)
-                    ? "已挂载「\(url.lastPathComponent)」，回首页外部数据里打开"
-                    : "挂载失败，这个文件夹拿不到长期访问权限"
             }
         }
         .alert("新建文件夹", isPresented: $showNewFolder) {
