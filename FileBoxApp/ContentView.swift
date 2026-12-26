@@ -287,7 +287,7 @@ struct FolderView: View {
         .toolbar {
 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button { importing = true } label: { Label("导入文件", systemImage: "square.and.arrow.down") }
+                        Button { DocPicker.present(types: [.item], multiple: true) { urls in if !urls.isEmpty { importFiles(urls) } } } label: { Label("导入文件", systemImage: "square.and.arrow.down") }
                         Button { showNewFolder = true } label: { Label("新建文件夹", systemImage: "folder.badge.plus") }
                         Button { showDownload = true } label: { Label("从网址下载", systemImage: "arrow.down.circle") }
                         Button { showScanner = true } label: { Label("扫二维码", systemImage: "qrcode.viewfinder") }
@@ -332,7 +332,7 @@ ToolbarItem(placement: .topBarTrailing) {
         .toolbar {
 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button { importing = true } label: { Label("导入文件", systemImage: "square.and.arrow.down") }
+                        Button { DocPicker.present(types: [.item], multiple: true) { urls in if !urls.isEmpty { importFiles(urls) } } } label: { Label("导入文件", systemImage: "square.and.arrow.down") }
                         Button { showNewFolder = true } label: { Label("新建文件夹", systemImage: "folder.badge.plus") }
                         Button { showDownload = true } label: { Label("从网址下载", systemImage: "arrow.down.circle") }
                         Button { showScanner = true } label: { Label("扫二维码", systemImage: "qrcode.viewfinder") }

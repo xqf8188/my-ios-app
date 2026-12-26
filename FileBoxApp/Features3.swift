@@ -189,7 +189,7 @@ struct GuideView: View {
             .pickerStyle(.segmented)
             .glassCard(cornerRadius: 10)
             Menu {
-                Button { importIsFolder = false; showImporter = true } label: {
+                Button { DocPicker.present(types: [.item], multiple: true) { urls in if !urls.isEmpty { importFiles(.success(urls)) } } } label: {
                     Label("导入文件", systemImage: "square.and.arrow.down")
                 }
                 Button { showNewFolder = true } label: {
@@ -416,10 +416,8 @@ struct GuideView: View {
     }
 
     func presentMountPicker() {
-        // 走 SwiftUI fileImporter（和导入文件同一条已验证能用的路），等菜单收起再弹
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            importIsFolder = true
-            showImporter = true
+        DocPicker.present(types: [.folder], multiple: false) { urls in
+            if let url = urls.first { mountFolder(.success([url])) }
         }
     }
 
@@ -573,7 +571,7 @@ struct CategoryListView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button { showImporter = true } label: { Label("导入文件", systemImage: "square.and.arrow.down") }
+                    Button { DocPicker.present(types: [.item], multiple: true) { urls in if !urls.isEmpty { importFiles(.success(urls)) } } } label: { Label("导入文件", systemImage: "square.and.arrow.down") }
                     Button { showNewFolder = true } label: { Label("新建文件夹", systemImage: "folder.badge.plus") }
                     Button { showDownload = true } label: { Label("从网址下载", systemImage: "arrow.down.circle") }
                     Button { showScanner = true } label: { Label("扫二维码", systemImage: "qrcode.viewfinder") }

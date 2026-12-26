@@ -280,20 +280,29 @@ struct FileGridCell: View {
 // 系统文件夹选择器：直接用 UIKit 从最上层页面弹出，不走 SwiftUI sheet，
 // 避免菜单还没收起就呈现选择器导致的闪退/无反应。失败回调 nil 并说明。
 enum FolderPickerPresenter {
+    static func present(onPick: @escaping (URL?) -> Void) {
+        DocPicker.present(types: [.folder], multiple: false) { urls in
+            onPick(urls.first)
+        }
+    }
+}
+
+// 直接用系统文档选择器（复制模式），和导入文件同一条路。
+// 企业证书签名下 SwiftUI fileImporter 选完不回结果，改走这里。
+enum DocPicker {
     private static var delegate: PickerDelegate?
 
-    static func present(onPick: @escaping (URL?) -> Void) {
-        // 等菜单收起动画结束再弹出
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+    static func present(types: [UTType], multiple: Bool, onPick: @escaping ([URL]) -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
             guard let top = topViewController(), top.view.window != nil else {
-                onPick(nil)
+                onPick([])
                 return
             }
-            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: true)
-            picker.allowsMultipleSelection = false
-            let handler = PickerDelegate { url in
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+            picker.allowsMultipleSelection = multiple
+            let handler = PickerDelegate { urls in
                 delegate = nil
-                onPick(url)
+                onPick(urls)
             }
             delegate = handler
             picker.delegate = handler
@@ -313,13 +322,13 @@ enum FolderPickerPresenter {
     }
 
     private final class PickerDelegate: NSObject, UIDocumentPickerDelegate {
-        let completion: (URL?) -> Void
-        init(completion: @escaping (URL?) -> Void) { self.completion = completion }
+        let completion: ([URL]) -> Void
+        init(completion: @escaping ([URL]) -> Void) { self.completion = completion }
         func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-            completion(urls.first)
+            completion(urls)
         }
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-            completion(nil)
+            completion([])
         }
     }
 }
