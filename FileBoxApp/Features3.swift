@@ -355,7 +355,7 @@ struct GuideView: View {
         List {
             Section("已挂载的系统文件夹") {
                 if mounted.isEmpty {
-                    Text("还没有挂载。点右上角编辑里的挂载系统文件夹，在文件 App 里选一个文件夹。")
+                    Text("还没有挂载。点右上角编辑里的挂载文件夹，在文件 App 里选一个文件夹。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -378,7 +378,7 @@ struct GuideView: View {
                 Button {
                     presentMountPicker()
                 } label: {
-                    Label("挂载系统文件夹", systemImage: "folder.badge.plus")
+                    Label("挂载文件夹", systemImage: "folder.badge.plus")
                 }
                 Button {
                     presentMountFilesPicker()

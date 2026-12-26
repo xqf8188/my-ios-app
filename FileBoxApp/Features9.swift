@@ -76,7 +76,7 @@ enum FileViewSettings {
 }
 
 // 编辑菜单下半部分：排序（名称/创建日期/修改日期/大小/类型，点已选切换升降序）、
-// 列表/图标、文件夹置顶、显示隐藏文件、挂载系统文件夹
+// 列表/图标、文件夹置顶、显示隐藏文件、挂载文件夹
 struct EditMenuExtras: View {
     @ObservedObject private var settings = FileViewSettingsStore.shared
     private var sortField: String { settings.sortField }
@@ -144,12 +144,12 @@ struct EditMenuExtras: View {
         }
         Divider()
         Button { onMount() } label: {
-            Label("挂载系统文件夹", systemImage: "folder.badge.gearshape")
+            Label("挂载文件夹", systemImage: "folder.badge.gearshape")
         }
     }
 }
 
-// MARK: - 挂载系统文件夹（文件 App 里选文件夹，书签保存，重启还在）
+// MARK: - 挂载文件夹（文件 App 里选文件夹，书签保存，重启还在）
 
 struct MountedFolder: Identifiable, Codable {
     let name: String
