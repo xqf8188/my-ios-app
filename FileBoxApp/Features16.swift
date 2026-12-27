@@ -3,6 +3,7 @@ import AVFoundation
 import AVKit
 import CoreImage
 import Speech
+import AVKit
 
 // MARK: - 视频播放（照截图格式：速度/长宽比/字幕/音轨/颜色）
 
@@ -40,21 +41,21 @@ struct ShuVideoPlayerView: View {
                             Image(systemName: "chevron.down").font(.title3).foregroundStyle(.white)
                                 .padding(10).background(.black.opacity(0.45), in: Circle())
                         }
-                        Button { locked.toggle() } label: {
-                            Image(systemName: locked ? "lock.fill" : "lock.open").font(.title3).foregroundStyle(.white)
-                                .padding(10).background(.black.opacity(0.45), in: Circle())
-                        }
                         Text(url.lastPathComponent).font(.headline).foregroundStyle(.white)
                             .lineLimit(1).truncationMode(.middle)
                         Spacer()
                         if !locked {
+                            Button { } label: {
+                                Image(systemName: "pip.enter").font(.title3).foregroundStyle(.white)
+                                    .padding(10)
+                            }
                             Button { tab = 1; showSettings = true } label: {
                                 Image(systemName: "captions.bubble").font(.title3).foregroundStyle(.white)
                                     .padding(10)
                             }
                             Button { showSettings = true } label: {
                                 Image(systemName: "slider.horizontal.3").font(.title3).foregroundStyle(.white)
-                                    .padding(10).background(.black.opacity(0.45), in: Circle())
+                                    .padding(10)
                             }
                         }
                     }
@@ -93,16 +94,33 @@ struct ShuVideoPlayerView: View {
                                        in: 0...max(model.duration, 1))
                                 Text("-" + model.timeText(max(model.duration - model.currentTime, 0)))
                                     .font(.caption).foregroundStyle(.white)
+                            }
+                            HStack {
                                 Menu {
                                     ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0], id: \.self) { rate in
                                         Button("\(rate, specifier: "%g")×") { model.setRate(Float(rate)) }
                                     }
                                 } label: {
                                     Text("\(model.rate, specifier: "%g")×")
-                                        .font(.caption.bold()).foregroundStyle(.white)
-                                        .padding(.horizontal, 8).padding(.vertical, 4)
-                                        .background(.white.opacity(0.25), in: Capsule())
+                                        .font(.headline).foregroundStyle(.white)
+                                        .padding(.horizontal, 18).padding(.vertical, 8)
+                                        .background(.white.opacity(0.18), in: Capsule())
+                                        .overlay(Capsule().stroke(.white.opacity(0.35)))
                                 }
+                                Spacer()
+                                Button {
+                                    model.gravity = model.gravity == .resizeAspectFill ? .resizeAspect : .resizeAspectFill
+                                    model.aspectRatio = nil
+                                } label: {
+                                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                        .font(.title3).foregroundStyle(.white).padding(10)
+                                }
+                                Button { } label: {
+                                    Image(systemName: "rectangle.portrait.rotate")
+                                        .font(.title3).foregroundStyle(.white).padding(10)
+                                }
+                                AirPlayButton()
+                                    .frame(width: 44, height: 44)
                             }
                         }
                         .padding(.horizontal, 16).padding(.bottom, 20)
@@ -122,6 +140,17 @@ struct ShuVideoPlayerView: View {
                 .presentationDetents([.medium, .large])
         }
     }
+}
+
+struct AirPlayButton: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let view = AVRoutePickerView()
+        view.tintColor = .white
+        view.activeTintColor = .white
+        view.backgroundColor = .clear
+        return view
+    }
+    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
 }
 
 struct PlayerLayerView: UIViewRepresentable {
