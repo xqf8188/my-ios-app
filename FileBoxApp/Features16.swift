@@ -480,69 +480,141 @@ struct VideoSettingsView: View {
     @Binding var tab: Int
     @Environment(\.dismiss) private var dismiss
     @State private var showSubtitlePicker = false
+    @State private var showAISettings = false
+    @State private var aiOn = false
+
+    private let card = Color.white.opacity(0.08)
+    private let chip = Color.white.opacity(0.12)
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                Picker("", selection: $tab) {
-                    Label("播放", systemImage: "gauge").tag(0)
-                    Label("字幕", systemImage: "captions.bubble").tag(1)
-                    Label("音轨", systemImage: "waveform").tag(2)
-                    Label("颜色", systemImage: "sun.max").tag(3)
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                HStack(spacing: 4) {
+                    tabButton(0, "gauge.with.dots.needle.33percent", "播放")
+                    tabButton(1, "captions.bubble", "字幕")
+                    tabButton(2, "waveform", "音轨")
+                    tabButton(3, "sun.max", "颜色")
                 }
-                .pickerStyle(.segmented)
-                .padding()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        switch tab {
-                        case 0: playTab
-                        case 1: subtitleTab
-                        case 2: audioTab
-                        default: colorTab
+                .padding(5)
+                .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 22))
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark").font(.headline).foregroundStyle(.white)
+                        .frame(width: 46, height: 46)
+                        .background(Color.white.opacity(0.14), in: Circle())
+                }
+            }
+            .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 14)
+            Divider().background(Color.white.opacity(0.15))
+            ScrollView {
+                VStack(spacing: 16) {
+                    switch tab {
+                    case 0: playTab
+                    case 1: subtitleTab
+                    case 2: audioTab
+                    default: colorTab
+                    }
+                }
+                .padding(16)
+            }
+        }
+        .background(Color(red: 0.09, green: 0.09, blue: 0.10).ignoresSafeArea())
+        .preferredColorScheme(.dark)
+        .sheet(isPresented: $showSubtitlePicker) {
+            SubtitleFilePicker { url in
+                model.loadExternalSubtitle(url)
+                showSubtitlePicker = false
+            }
+        }
+        .confirmationDialog("AI 字幕设置", isPresented: $showAISettings) {
+            Button("中文") { model.aiLanguage = "zh-CN" }
+            Button("English") { model.aiLanguage = "en-US" }
+            Button("取消", role: .cancel) {}
+        } message: { Text("识别语言：\(model.aiLanguage == "zh-CN" ? "中文" : "English")") }
+    }
+
+    func tabButton(_ index: Int, _ icon: String, _ title: String) -> some View {
+        Button { tab = index } label: {
+            VStack(spacing: 3) {
+                Image(systemName: icon).font(.title3)
+                Text(title).font(.caption.bold())
+            }
+            .foregroundStyle(tab == index ? .black : .white.opacity(0.75))
+            .frame(maxWidth: .infinity).padding(.vertical, 9)
+            .background(tab == index ? Color.white : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 17))
+        }
+    }
+
+    func cardView<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 16) { content() }
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(card, in: RoundedRectangle(cornerRadius: 24))
+    }
+
+    func header(_ icon: String, _ title: String) -> some View {
+        Label(title, systemImage: icon).font(.title3.bold()).foregroundStyle(.white)
+    }
+
+    var playTab: some View {
+        VStack(spacing: 16) {
+            cardView {
+                HStack {
+                    header("gauge.with.dots.needle.33percent", "速度")
+                    Spacer()
+                    Text("\(model.rate, specifier: "%.2f")×")
+                        .font(.subheadline.bold()).foregroundStyle(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 5)
+                        .background(chip, in: Capsule())
+                }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
+                    ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0], id: \.self) { rate in
+                        Button { model.setRate(Float(rate)) } label: {
+                            Text("\(rate, specifier: "%g")×")
+                                .font(.headline)
+                                .foregroundStyle(model.rate == Float(rate) ? .black : .white)
+                                .frame(maxWidth: .infinity).padding(.vertical, 15)
+                                .background(model.rate == Float(rate) ? Color.white : chip,
+                                            in: RoundedRectangle(cornerRadius: 14))
                         }
                     }
-                    .padding(.horizontal)
+                }
+                HStack(spacing: 12) {
+                    Image(systemName: "tortoise").foregroundStyle(.white.opacity(0.6))
+                    Slider(value: Binding(get: { Double(model.rate) },
+                                          set: { model.setRate(Float($0)) }), in: 0.25...3)
+                        .tint(.white)
+                    Image(systemName: "hare").foregroundStyle(.white.opacity(0.6))
                 }
             }
-            .background(Color.black.opacity(0.92).ignoresSafeArea())
-            .preferredColorScheme(.dark)
-            .navigationTitle("视频设置")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Image(systemName: "xmark.circle.fill") }
+            cardView {
+                header("rectangle.on.rectangle", "长宽比")
+                HStack(spacing: 10) {
+                    modeButton("适应屏幕", "rectangle.inset.filled", selected: model.gravity == .resizeAspect && model.aspectRatio == nil) {
+                        model.gravity = .resizeAspect; model.aspectRatio = nil
+                    }
+                    modeButton("裁剪填充", "arrow.up.left.and.arrow.down.right", selected: model.gravity == .resizeAspectFill && model.aspectRatio == nil) {
+                        model.gravity = .resizeAspectFill; model.aspectRatio = nil
+                    }
+                    modeButton("拉伸填充", "arrow.left.and.right", selected: model.gravity == .resize && model.aspectRatio == nil) {
+                        model.gravity = .resize; model.aspectRatio = nil
+                    }
                 }
-            }
-            .sheet(isPresented: $showSubtitlePicker) {
-                SubtitleFilePicker { url in
-                    model.loadExternalSubtitle(url)
-                    showSubtitlePicker = false
-                }
+                Divider().background(Color.white.opacity(0.15))
+                aspectGrid
             }
         }
     }
 
-    var playTab: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("速度  \(model.rate, specifier: "%.2f")×").font(.headline)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 10) {
-                ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0], id: \.self) { rate in
-                    Button("\(rate, specifier: "%g")×") { model.setRate(Float(rate)) }
-                        .buttonStyle(.bordered)
-                        .tint(model.rate == Float(rate) ? .blue : .gray)
-                }
+    func modeButton(_ title: String, _ icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 7) {
+                Image(systemName: icon).font(.title3)
+                Text(title).font(.subheadline.bold())
             }
-            Slider(value: Binding(get: { Double(model.rate) },
-                                  set: { model.setRate(Float($0)) }), in: 0.25...3)
-            Text("长宽比").font(.headline)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 10) {
-                Button("适应屏幕") { model.gravity = .resizeAspect; model.aspectRatio = nil }
-                    .buttonStyle(.bordered)
-                Button("裁剪填充") { model.gravity = .resizeAspectFill; model.aspectRatio = nil }
-                    .buttonStyle(.bordered)
-                Button("拉伸填充") { model.gravity = .resize; model.aspectRatio = nil }
-                    .buttonStyle(.bordered)
-            }
-            aspectGrid
+            .foregroundStyle(selected ? .black : .white)
+            .frame(maxWidth: .infinity).padding(.vertical, 16)
+            .background(selected ? Color.white : chip, in: RoundedRectangle(cornerRadius: 16))
         }
     }
 
@@ -550,119 +622,231 @@ struct VideoSettingsView: View {
         let ratios: [(String, Double)] = [("4:3", 1.333), ("5:4", 1.25), ("16:9", 1.778),
                                           ("16:10", 1.6), ("18:9", 2.0), ("21:9", 2.333),
                                           ("2.39:1", 2.39)]
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 10) {
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
             ForEach(ratios, id: \.0) { item in
-                Button(item.0) {
+                Button {
                     model.gravity = .resizeAspectFill
                     model.aspectRatio = CGFloat(item.1)
+                } label: {
+                    VStack(spacing: 7) {
+                        RoundedRectangle(cornerRadius: 4)
+                            .stroke(model.aspectRatio == CGFloat(item.1) ? Color.black : Color.white.opacity(0.8), lineWidth: 2)
+                            .frame(width: 38, height: 38 / CGFloat(item.1))
+                        Text(item.0).font(.subheadline.bold())
+                    }
+                    .foregroundStyle(model.aspectRatio == CGFloat(item.1) ? .black : .white)
+                    .frame(maxWidth: .infinity).padding(.vertical, 13)
+                    .background(model.aspectRatio == CGFloat(item.1) ? Color.white : chip,
+                                in: RoundedRectangle(cornerRadius: 14))
                 }
-                .buttonStyle(.bordered)
             }
         }
     }
 
     var subtitleTab: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("字幕").font(.headline)
-            if model.subtitleOptions.isEmpty {
-                Text("无字幕轨道").foregroundStyle(.secondary)
-            }
-            Button {
-                model.selectSubtitle(nil)
-            } label: {
-                HStack { Text("关闭"); Spacer()
-                    if model.selectedSubtitle == "关闭" { Image(systemName: "checkmark") } }
-            }
-            ForEach(model.subtitleOptions, id: \.displayName) { option in
-                Button { model.selectSubtitle(option) } label: {
-                    HStack { Text(option.displayName); Spacer()
-                        if model.selectedSubtitle == option.displayName { Image(systemName: "checkmark") } }
+        VStack(spacing: 16) {
+            cardView {
+                header("captions.bubble", "字幕")
+                if model.subtitleOptions.isEmpty {
+                    Label("无字幕轨道", systemImage: "captions.bubble")
+                        .foregroundStyle(.white.opacity(0.55))
+                }
+                ForEach(model.subtitleOptions, id: \.displayName) { option in
+                    Button { model.selectSubtitle(option) } label: {
+                        HStack {
+                            Text(option.displayName).foregroundStyle(.white)
+                            Spacer()
+                            if model.selectedSubtitle == option.displayName {
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.white)
+                            }
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 15)
+                        .background(chip, in: RoundedRectangle(cornerRadius: 14))
+                    }
+                }
+                if !model.subtitleOptions.isEmpty {
+                    Button { model.selectSubtitle(nil) } label: {
+                        HStack {
+                            Text("关闭").foregroundStyle(.white)
+                            Spacer()
+                            if model.selectedSubtitle == "关闭" {
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.white)
+                            }
+                        }
+                    }
                 }
             }
-            Divider()
-            Text("外挂字幕").font(.headline)
-            Button { showSubtitlePicker = true } label: {
-                Label("选择字幕文件（Shu 里已导入的 srt）", systemImage: "doc.badge.plus")
+            cardView {
+                Label("AI", systemImage: "sparkles").font(.title3.bold()).foregroundStyle(.white)
+                HStack {
+                    Label("生成实时字幕", systemImage: "waveform.and.mic")
+                        .foregroundStyle(.white)
+                    Spacer()
+                    Toggle("", isOn: Binding(get: { aiOn }, set: { on in
+                        aiOn = on
+                        if on { model.generateAISubtitles() }
+                    }))
+                    .labelsHidden().tint(.white)
+                }
+                if model.aiWorking {
+                    Text("生成中…").font(.footnote).foregroundStyle(.white.opacity(0.6))
+                }
+                if !model.aiMessage.isEmpty {
+                    Text(model.aiMessage).font(.footnote).foregroundStyle(.white.opacity(0.6))
+                }
+                Button { showAISettings = true } label: {
+                    HStack {
+                        Label("AI 字幕设置", systemImage: "gearshape").foregroundStyle(.white)
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(.white.opacity(0.5))
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 16)
+                    .background(chip, in: RoundedRectangle(cornerRadius: 14))
+                }
             }
-            Divider()
-            Text("AI").font(.headline)
-            Picker("AI 字幕语言", selection: $model.aiLanguage) {
-                Text("中文").tag("zh-CN")
-                Text("English").tag("en-US")
-            }
-            Button { model.generateAISubtitles() } label: {
-                Label(model.aiWorking ? "生成中…" : "生成实时字幕", systemImage: "sparkles")
-            }
-            .disabled(model.aiWorking)
-            if !model.aiMessage.isEmpty {
-                Text(model.aiMessage).font(.footnote).foregroundStyle(.secondary)
-            }
-            Picker("MicroDVD 帧率", selection: $model.microDVDFPS) {
-                Text("自动 23.976").tag(23.976)
-                Text("25").tag(25.0)
-                Text("29.97").tag(29.97)
-                Text("30").tag(30.0)
-            }
-            if !model.externalSubtitles.isEmpty {
-                Text("已加载 \(model.externalSubtitles.count) 条字幕：\(model.selectedSubtitle)")
-                    .font(.footnote).foregroundStyle(.secondary)
+            cardView {
+                header("doc.badge.plus", "外挂字幕")
+                Button { showSubtitlePicker = true } label: {
+                    HStack {
+                        Label("选择字幕文件", systemImage: "doc.badge.plus").foregroundStyle(.white)
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(.white.opacity(0.5))
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 16)
+                    .background(chip, in: RoundedRectangle(cornerRadius: 14))
+                }
+                if !model.externalSubtitles.isEmpty {
+                    Text("已加载 \(model.externalSubtitles.count) 条字幕：\(model.selectedSubtitle)")
+                        .font(.footnote).foregroundStyle(.white.opacity(0.6))
+                }
+                Divider().background(Color.white.opacity(0.15))
+                Menu {
+                    Button("自动") { model.microDVDFPS = 23.976 }
+                    Button("23.976") { model.microDVDFPS = 23.976 }
+                    Button("25") { model.microDVDFPS = 25 }
+                    Button("29.97") { model.microDVDFPS = 29.97 }
+                    Button("30") { model.microDVDFPS = 30 }
+                } label: {
+                    HStack {
+                        Label("MicroDVD 帧率", systemImage: "clock.arrow.circlepath").foregroundStyle(.white)
+                        Spacer()
+                        Text(model.microDVDFPS == 23.976 ? "自动" : "\(model.microDVDFPS, specifier: "%g")")
+                            .foregroundStyle(.white.opacity(0.6))
+                        Image(systemName: "chevron.right").foregroundStyle(.white.opacity(0.5))
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 16)
+                    .background(chip, in: RoundedRectangle(cornerRadius: 14))
+                }
             }
         }
     }
 
     var audioTab: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("音轨").font(.headline)
+        cardView {
+            header("waveform", "音轨")
             if model.audioOptions.isEmpty {
-                Text("只有 1 条音轨").foregroundStyle(.secondary)
+                HStack {
+                    Text("音轨 1").font(.headline).foregroundStyle(.white)
+                    Spacer()
+                    Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(.white)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 16)
+                .background(chip, in: RoundedRectangle(cornerRadius: 14))
             }
             ForEach(model.audioOptions, id: \.displayName) { option in
                 Button { model.selectAudio(option) } label: {
-                    HStack { Text(option.displayName); Spacer()
-                        if model.selectedAudio == option.displayName { Image(systemName: "checkmark") } }
+                    HStack {
+                        Text(option.displayName).font(.headline).foregroundStyle(.white)
+                        Spacer()
+                        if model.selectedAudio == option.displayName {
+                            Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(.white)
+                        }
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 16)
+                    .background(model.selectedAudio == option.displayName ? chip : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 14))
                 }
             }
-            Divider()
-            Text("音频延迟").font(.headline)
-            HStack(spacing: 12) {
-                Button("- 0.5s") { model.audioDelay -= 0.5; model.applyAudioDelay() }
-                    .buttonStyle(.bordered)
-                Text("\(model.audioDelay >= 0 ? "+" : "")\(model.audioDelay, specifier: "%.1f")s")
-                Button("+ 0.5s") { model.audioDelay += 0.5; model.applyAudioDelay() }
-                    .buttonStyle(.bordered)
-                Button("重置") { model.audioDelay = 0; model.applyAudioDelay() }
-                    .buttonStyle(.bordered)
+            Text("关闭").foregroundStyle(.white)
+            Divider().background(Color.white.opacity(0.15))
+            header("clock.arrow.circlepath", "音频延迟")
+            HStack(spacing: 0) {
+                Button { model.audioDelay -= 0.5; model.applyAudioDelay() } label: {
+                    Text("− 0.5s").font(.headline).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity).padding(.vertical, 16)
+                }
+                Divider().frame(height: 26).background(Color.white.opacity(0.2))
+                Button { model.audioDelay = 0; model.applyAudioDelay() } label: {
+                    Text("\(model.audioDelay >= 0 ? "+" : "")\(model.audioDelay, specifier: "%.1f")s")
+                        .font(.headline).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity).padding(.vertical, 16)
+                }
+                Divider().frame(height: 26).background(Color.white.opacity(0.2))
+                Button { model.audioDelay += 0.5; model.applyAudioDelay() } label: {
+                    Text("+ 0.5s").font(.headline).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity).padding(.vertical, 16)
+                }
             }
-            Text("负值让音频提前播放，正值让音频延后播放。")
-                .font(.footnote).foregroundStyle(.secondary)
+            .background(chip, in: RoundedRectangle(cornerRadius: 14))
+            Text("负值让音频提前播放，正值让音频延后播放。仅对此文件生效并保存。")
+                .font(.footnote).foregroundStyle(.white.opacity(0.55))
         }
     }
 
     var colorTab: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        cardView {
             HStack {
-                Text("色彩均衡器").font(.headline)
+                header("slider.horizontal.3", "色彩均衡器")
                 Spacer()
                 Button("重置") {
                     model.brightness = 0; model.contrast = 1; model.saturation = 1
                     model.hue = 0; model.gamma = 1
                     model.applyColor()
                 }
+                .font(.subheadline.bold()).foregroundStyle(.white.opacity(0.7))
+                .padding(.horizontal, 14).padding(.vertical, 6)
+                .background(chip, in: Capsule())
             }
-            colorSlider("亮度", value: $model.brightness, range: -0.5...0.5)
-            colorSlider("对比", value: $model.contrast, range: 0.5...1.5)
-            colorSlider("饱和度", value: $model.saturation, range: 0...2)
-            colorSlider("色调", value: $model.hue, range: -180...180)
-            colorSlider("伽马", value: $model.gamma, range: 0.5...2)
+            colorSlider("亮度", "sun.max", value: Binding(get: { model.brightness + 1 },
+                set: { model.brightness = $0 - 1 }), range: 0.5...1.5)
+            colorSlider("对比", "circle.lefthalf.filled", value: $model.contrast, range: 0.5...1.5)
+            colorSlider("饱和度", "drop", value: $model.saturation, range: 0...2)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Label("色调", systemImage: "paintpalette").foregroundStyle(.white)
+                    Spacer()
+                    Text("\(Int(model.hue))°").font(.subheadline.bold()).foregroundStyle(.white.opacity(0.8))
+                        .padding(.horizontal, 12).padding(.vertical, 4)
+                        .background(chip, in: Capsule())
+                }
+                ZStack {
+                    LinearGradient(colors: [.red, .orange, .yellow, .green, .cyan, .blue, .purple, .red],
+                                   startPoint: .leading, endPoint: .trailing)
+                        .frame(height: 6).clipShape(Capsule())
+                    Slider(value: $model.hue, in: -180...180) { editing in
+                        if !editing { model.applyColor() }
+                    }
+                    .tint(.clear)
+                }
+            }
+            colorSlider("伽马", "chart.line.uptrend.xyaxis", value: $model.gamma, range: 0.5...2)
         }
     }
 
-    func colorSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack { Text(title); Spacer(); Text("\(value.wrappedValue, specifier: "%.1f")").foregroundStyle(.secondary) }
+    func colorSlider(_ title: String, _ icon: String, value: Binding<Double>, range: ClosedRange<Double>) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label(title, systemImage: icon).foregroundStyle(.white)
+                Spacer()
+                Text("\(value.wrappedValue, specifier: "%.1f")")
+                    .font(.subheadline.bold()).foregroundStyle(.white.opacity(0.8))
+                    .padding(.horizontal, 12).padding(.vertical, 4)
+                    .background(chip, in: Capsule())
+            }
             Slider(value: value, in: range) { editing in
                 if !editing { model.applyColor() }
             }
+            .tint(.white)
         }
     }
 }
