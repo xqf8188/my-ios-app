@@ -833,7 +833,8 @@ struct PreviewSheet: View {
                     page(current)
                 }
             }
-                .ignoresSafeArea(edges: .bottom)
+                .ignoresSafeArea(edges: isVideo(current) ? .all : .bottom)
+                .toolbar(isVideo(current) ? .hidden : .automatic, for: .navigationBar)
                 .navigationTitle(current.lastPathComponent)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

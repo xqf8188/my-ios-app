@@ -13,6 +13,7 @@ struct ShuVideoPlayerView: View {
     @State private var tab = 0
     @State private var locked = false
     @State private var showControls = true
+    @Environment(\.dismiss) private var dismissPlayer
     @State private var shotMessage = ""
 
     var body: some View {
@@ -34,6 +35,11 @@ struct ShuVideoPlayerView: View {
             }
             VStack {
                 HStack {
+                    Button { dismissPlayer() } label: {
+                        Image(systemName: "chevron.down")
+                            .font(.title3).foregroundStyle(.white)
+                            .padding(10).background(.black.opacity(0.4), in: Circle())
+                    }
                     Button { locked.toggle() } label: {
                         Image(systemName: locked ? "lock.fill" : "lock.open")
                             .font(.title3).foregroundStyle(.white)
