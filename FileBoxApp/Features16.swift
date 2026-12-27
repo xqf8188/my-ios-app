@@ -2,6 +2,7 @@ import SwiftUI
 import AVFoundation
 import AVKit
 import CoreImage
+import Speech
 
 // MARK: - 视频播放（照截图格式：速度/长宽比/字幕/音轨/颜色）
 
@@ -10,6 +11,9 @@ struct ShuVideoPlayerView: View {
     @StateObject private var model = VideoPlayerModel()
     @State private var showSettings = false
     @State private var tab = 0
+    @State private var locked = false
+    @State private var showControls = true
+    @State private var shotMessage = ""
 
     var body: some View {
         ZStack {
@@ -17,7 +21,8 @@ struct ShuVideoPlayerView: View {
             PlayerLayerView(player: model.player, gravity: model.gravity, aspect: model.aspectRatio)
                 .ignoresSafeArea()
             if let text = model.currentSubtitle, !text.isEmpty {
-                VStack {
+                if showControls || locked {
+            VStack {
                     Spacer()
                     Text(text)
                         .font(.headline)
@@ -29,15 +34,28 @@ struct ShuVideoPlayerView: View {
             }
             VStack {
                 HStack {
+                    Button { locked.toggle() } label: {
+                        Image(systemName: locked ? "lock.fill" : "lock.open")
+                            .font(.title3).foregroundStyle(.white)
+                            .padding(10).background(.black.opacity(0.4), in: Circle())
+                    }
                     Spacer()
+                    if !locked {
+                    Button { model.screenshot { shotMessage = $0 } } label: {
+                        Image(systemName: "camera")
+                            .font(.title3).foregroundStyle(.white)
+                            .padding(10).background(.black.opacity(0.4), in: Circle())
+                    }
                     Button { showSettings = true } label: {
                         Image(systemName: "slider.horizontal.3")
                             .font(.title3).foregroundStyle(.white)
                             .padding(10).background(.black.opacity(0.4), in: Circle())
                     }
+                    }
                 }
                 Spacer()
                 HStack(spacing: 36) {
+                    if !locked {
                     Button { model.seek(by: -10) } label: {
                         Image(systemName: "gobackward.10").font(.title).foregroundStyle(.white)
                     }
@@ -48,10 +66,16 @@ struct ShuVideoPlayerView: View {
                     Button { model.seek(by: 10) } label: {
                         Image(systemName: "goforward.10").font(.title).foregroundStyle(.white)
                     }
+                    }
                 }
                 HStack(spacing: 10) {
                     Text(model.timeText(model.currentTime)).font(.caption).foregroundStyle(.white)
-                    Slider(value: Binding(get: { model.currentTime },
+                    if !model.resolutionText.isEmpty {
+                    Text(model.resolutionText)
+                        .font(.footnote).foregroundStyle(.white.opacity(0.85))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Slider(value: Binding(get: { model.currentTime },
                                           set: { model.seek(to: $0) }),
                            in: 0...max(model.duration, 1))
                     Text("-" + model.timeText(max(model.duration - model.currentTime, 0)))
@@ -71,6 +95,11 @@ struct ShuVideoPlayerView: View {
                 .padding(.bottom, 12)
             }
             .padding(.top, 8)
+            }
+            .alert("提示", isPresented: Binding(get: { !shotMessage.isEmpty },
+                                               set: { if !$0 { shotMessage = "" } })) {
+                Button("好", role: .cancel) { shotMessage = "" }
+            } message: { Text(shotMessage) }
         }
         .onAppear { model.load(url) }
         .onDisappear { model.stop() }
@@ -128,7 +157,7 @@ final class VideoPlayerModel: ObservableObject {
     @Published var currentTime: Double = 0
     @Published var duration: Double = 0
     @Published var rate: Float = 1
-    @Published var gravity: AVLayerVideoGravity = .resizeAspect
+    @Published var gravity: AVLayerVideoGravity = .resizeAspectFill
     @Published var aspectRatio: CGFloat?
     @Published var subtitleOptions: [AVMediaSelectionOption] = []
     @Published var audioOptions: [AVMediaSelectionOption] = []
@@ -142,6 +171,12 @@ final class VideoPlayerModel: ObservableObject {
     @Published var gamma: Double = 1
     private var observer: Any?
     private var asset: AVURLAsset?
+    private var videoURL: URL?
+    @Published var audioDelay: Double = 0
+    @Published var microDVDFPS: Double = 23.976
+    @Published var aiLanguage = "zh-CN"
+    @Published var aiWorking = false
+    @Published var aiMessage = 
 
     var currentSubtitle: String? {
         externalSubtitles.first { currentTime >= $0.0 && currentTime <= $0.1 }?.2
@@ -150,6 +185,7 @@ final class VideoPlayerModel: ObservableObject {
     func load(_ url: URL) {
         let asset = AVURLAsset(url: url)
         self.asset = asset
+        self.videoURL = url
         let item = AVPlayerItem(asset: asset)
         player.replaceCurrentItem(with: item)
         Task {
@@ -223,7 +259,11 @@ final class VideoPlayerModel: ObservableObject {
     func loadExternalSubtitle(_ url: URL) {
         guard let text = try? String(contentsOf: url, encoding: .utf8)
                 ?? String(contentsOf: url, encoding: .init(rawValue: 0x80000632)) else { return }
-        externalSubtitles = Self.parseSRT(text)
+        if url.pathExtension.lowercased() == "sub" {
+            externalSubtitles = Self.parseMicroDVD(text, fps: microDVDFPS)
+        } else {
+            externalSubtitles = Self.parseSRT(text)
+        }
         selectedSubtitle = url.lastPathComponent
     }
 
@@ -242,11 +282,123 @@ final class VideoPlayerModel: ObservableObject {
         return result
     }
 
+    static func parseMicroDVD(_ text: String, fps: Double) -> [(Double, Double, String)] {
+        var result: [(Double, Double, String)] = []
+        for line in text.components(separatedBy: "\n") {
+            let parts = line.components(separatedBy: "}")
+            guard parts.count >= 3,
+                  let start = Double(parts[0].replacingOccurrences(of: "{", with: "")),
+                  let end = Double(parts[1].replacingOccurrences(of: "{", with: "")) else { continue }
+            let body = parts[2...].joined(separator: "}")
+                .replacingOccurrences(of: "|", with: "\n")
+            result.append((start / fps, end / fps, body))
+        }
+        return result
+    }
+
     static func parseTime(_ raw: String) -> Double? {
         let t = raw.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
         let parts = t.split(separator: ":").compactMap { Double($0) }
         guard parts.count == 3 else { return nil }
         return parts[0] * 3600 + parts[1] * 60 + parts[2]
+    }
+
+    func screenshot(done: @escaping (String) -> Void) {
+        guard let asset else { done("截图失败"); return }
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        let time = CMTime(seconds: currentTime, preferredTimescale: 600)
+        generator.generateCGImagesAsynchronously(forTimes: [NSValue(time: time)]) { _, image, _, _, _ in
+            Task { @MainActor in
+                guard let image, let data = UIImage(cgImage: image).pngData() else {
+                    done("截图失败"); return
+                }
+                let dest = FileStore.uniqueURL(in: FileStore.documents,
+                                               name: "视频截图-\(Int(Date().timeIntervalSince1970)).png")
+                if (try? data.write(to: dest)) != nil {
+                    notifyFilesChanged()
+                    done("已保存截图「\(dest.lastPathComponent)」到 Shu 文件")
+                } else { done("截图保存失败") }
+            }
+        }
+    }
+
+    // 音频延迟：重建合成，音频轨整体平移
+    func applyAudioDelay() {
+        guard let asset else { return }
+        let time = currentTime
+        Task {
+            let composition = AVMutableComposition()
+            guard let videoTrack = try? await asset.loadTracks(withMediaType: .video).first,
+                  let compVideo = composition.addMutableTrack(withMediaType: .video,
+                                                              preferredTrackID: kCMPersistentTrackID_Invalid),
+                  let duration = try? await asset.load(.duration) else { return }
+            try? compVideo.insertTimeRange(CMTimeRange(start: .zero, duration: duration),
+                                           of: videoTrack, at: .zero)
+            compVideo.preferredTransform = (try? await videoTrack.load(.preferredTransform)) ?? .identity
+            if let audioTrack = try? await asset.loadTracks(withMediaType: .audio).first,
+               let compAudio = composition.addMutableTrack(withMediaType: .audio,
+                                                           preferredTrackID: kCMPersistentTrackID_Invalid) {
+                let start = CMTime(seconds: max(audioDelay, 0), preferredTimescale: 600)
+                let trim = CMTime(seconds: max(-audioDelay, 0), preferredTimescale: 600)
+                let range = CMTimeRange(start: trim,
+                                        duration: CMTimeSubtract(duration, trim))
+                try? compAudio.insertTimeRange(range, of: audioTrack, at: start)
+            }
+            let item = AVPlayerItem(asset: composition)
+            player.replaceCurrentItem(with: item)
+            seek(to: time)
+            if isPlaying { player.play(); player.rate = rate }
+            applyColor()
+        }
+    }
+
+    // AI 字幕：提取音频后用系统语音识别生成带时间字幕
+    func generateAISubtitles() {
+        guard let asset, !aiWorking else { return }
+        aiWorking = true
+        aiMessage = "正在生成 AI 字幕…"
+        SFSpeechRecognizer.requestAuthorization { [weak self] status in
+            Task { @MainActor in
+                guard let self else { return }
+                guard status == .authorized else {
+                    self.aiWorking = false
+                    self.aiMessage = "没有语音识别权限，去设置里打开后再试"
+                    return
+                }
+                let temp = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("shu-ai-audio-\(Int(Date().timeIntervalSince1970)).m4a")
+                guard let export = AVAssetExportSession(asset: asset,
+                                                        presetName: AVAssetExportPresetAppleM4A) else {
+                    self.aiWorking = false; self.aiMessage = "音频提取失败"; return
+                }
+                export.outputURL = temp
+                export.outputFileType = .m4a
+                await export.export()
+                guard export.status == .completed,
+                      let recognizer = SFSpeechRecognizer(locale: Locale(identifier: self.aiLanguage)) else {
+                    self.aiWorking = false; self.aiMessage = "音频提取失败"; return
+                }
+                let request = SFSpeechURLRecognitionRequest(url: temp)
+                request.shouldReportPartialResults = false
+                recognizer.recognitionTask(with: request) { [weak self] result, error in
+                    Task { @MainActor in
+                        guard let self else { return }
+                        if let result, result.isFinal {
+                            self.externalSubtitles = result.bestTranscription.segments.map {
+                                ($0.timestamp, $0.timestamp + $0.duration, $0.substring)
+                            }
+                            self.selectedSubtitle = "AI 字幕"
+                            self.aiMessage = "AI 字幕已生成 \(self.externalSubtitles.count) 条，播放时显示"
+                            self.aiWorking = false
+                        } else if error != nil {
+                            self.aiMessage = "AI 字幕生成失败：\(error!.localizedDescription)"
+                            self.aiWorking = false
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // 颜色：用视频合成滤镜实时应用
@@ -386,6 +538,25 @@ struct VideoSettingsView: View {
             Button { showSubtitlePicker = true } label: {
                 Label("选择字幕文件（Shu 里已导入的 srt）", systemImage: "doc.badge.plus")
             }
+            Divider()
+            Text("AI").font(.headline)
+            Picker("AI 字幕语言", selection: $model.aiLanguage) {
+                Text("中文").tag("zh-CN")
+                Text("English").tag("en-US")
+            }
+            Button { model.generateAISubtitles() } label: {
+                Label(model.aiWorking ? "生成中…" : "生成实时字幕", systemImage: "sparkles")
+            }
+            .disabled(model.aiWorking)
+            if !model.aiMessage.isEmpty {
+                Text(model.aiMessage).font(.footnote).foregroundStyle(.secondary)
+            }
+            Picker("MicroDVD 帧率", selection: $model.microDVDFPS) {
+                Text("自动 23.976").tag(23.976)
+                Text("25").tag(25.0)
+                Text("29.97").tag(29.97)
+                Text("30").tag(30.0)
+            }
             if !model.externalSubtitles.isEmpty {
                 Text("已加载 \(model.externalSubtitles.count) 条字幕：\(model.selectedSubtitle)")
                     .font(.footnote).foregroundStyle(.secondary)
@@ -405,6 +576,19 @@ struct VideoSettingsView: View {
                         if model.selectedAudio == option.displayName { Image(systemName: "checkmark") } }
                 }
             }
+            Divider()
+            Text("音频延迟").font(.headline)
+            HStack(spacing: 12) {
+                Button("- 0.5s") { model.audioDelay -= 0.5; model.applyAudioDelay() }
+                    .buttonStyle(.bordered)
+                Text("\(model.audioDelay >= 0 ? "+" : "")\(model.audioDelay, specifier: "%.1f")s")
+                Button("+ 0.5s") { model.audioDelay += 0.5; model.applyAudioDelay() }
+                    .buttonStyle(.bordered)
+                Button("重置") { model.audioDelay = 0; model.applyAudioDelay() }
+                    .buttonStyle(.bordered)
+            }
+            Text("负值让音频提前播放，正值让音频延后播放。")
+                .font(.footnote).foregroundStyle(.secondary)
         }
     }
 
@@ -441,7 +625,7 @@ struct SubtitleFilePicker: View {
     var onPick: (URL) -> Void
     @Environment(\.dismiss) private var dismiss
     var files: [URL] {
-        Categories.allFiles().filter { ["srt", "vtt", "ass"].contains($0.pathExtension.lowercased()) }
+        Categories.allFiles().filter { ["srt", "vtt", "ass", "sub"].contains($0.pathExtension.lowercased()) }
     }
     var body: some View {
         NavigationStack {
