@@ -20,9 +20,17 @@ struct ShuVideoPlayerView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            PlayerLayerView(player: model.player, gravity: model.gravity, aspect: model.aspectRatio)
-                .ignoresSafeArea()
-                .onTapGesture { withAnimation { showControls.toggle() } }
+            GeometryReader { geo in
+                let rotated = model.rotationSteps % 2 != 0
+                PlayerLayerView(player: model.player, gravity: model.gravity, aspect: model.aspectRatio,
+                                onLayer: { model.playerLayerRef = $0 })
+                    .frame(width: rotated ? geo.size.height : geo.size.width,
+                           height: rotated ? geo.size.width : geo.size.height)
+                    .rotationEffect(.degrees(Double(model.rotationSteps * 90)))
+                    .position(x: geo.size.width / 2, y: geo.size.height / 2)
+            }
+            .ignoresSafeArea()
+            .onTapGesture { withAnimation { showControls.toggle() } }
             if let text = model.currentSubtitle, !text.isEmpty {
                 VStack {
                     Spacer()
@@ -45,7 +53,7 @@ struct ShuVideoPlayerView: View {
                             .lineLimit(1).truncationMode(.middle)
                         Spacer()
                         if !locked {
-                            Button { } label: {
+                            Button { model.togglePiP { shotMessage = $0 } } label: {
                                 Image(systemName: "pip.enter").font(.title3).foregroundStyle(.white)
                                     .padding(10)
                             }
@@ -60,27 +68,45 @@ struct ShuVideoPlayerView: View {
                         }
                     }
                     Spacer()
-                    if !locked {
-                        HStack {
-                            Button { locked.toggle() } label: { Image(systemName: locked ? "lock.fill" : "lock.open").font(.title3).foregroundStyle(.white).padding(14).background(.black.opacity(0.4), in: Circle()) }
-                            Spacer()
-                            Button { model.seek(by: -10) } label: {
-                                Image(systemName: "gobackward.10").font(.largeTitle).foregroundStyle(.white)
-                                    .padding(12).background(.black.opacity(0.35), in: Circle())
-                            }
-                            Button { model.togglePlay() } label: {
-                                Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                                    .font(.system(size: 36)).foregroundStyle(.white)
-                                    .padding(22).background(.black.opacity(0.45), in: Circle())
-                            }
-                            Button { model.seek(by: 10) } label: {
-                                Image(systemName: "goforward.10").font(.largeTitle).foregroundStyle(.white)
-                                    .padding(12).background(.black.opacity(0.35), in: Circle())
-                            }
-                            Spacer()
-                            Button { model.screenshot { shotMessage = $0 } } label: { Image(systemName: "camera").font(.title3).foregroundStyle(.white).padding(14).background(.black.opacity(0.4), in: Circle()) }
+                    // 按键排照图2大小，放在进度条上方红圈位置
+                    HStack {
+                        Button { locked.toggle() } label: {
+                            Image(systemName: locked ? "lock.fill" : "lock.open")
+                                .font(.system(size: 26)).foregroundStyle(.white)
+                                .frame(width: 64, height: 64)
+                                .background(.black.opacity(0.45), in: Circle())
                         }
                         Spacer()
+                        if !locked {
+                            Button { model.seek(by: -10) } label: {
+                                Image(systemName: "gobackward.10")
+                                    .font(.system(size: 44)).foregroundStyle(.white)
+                                    .frame(width: 64, height: 64)
+                            }
+                            Spacer()
+                            Button { model.togglePlay() } label: {
+                                Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                                    .font(.system(size: 38)).foregroundStyle(.white)
+                                    .frame(width: 88, height: 88)
+                                    .background(.black.opacity(0.45), in: Circle())
+                            }
+                            Spacer()
+                            Button { model.seek(by: 10) } label: {
+                                Image(systemName: "goforward.10")
+                                    .font(.system(size: 44)).foregroundStyle(.white)
+                                    .frame(width: 64, height: 64)
+                            }
+                            Spacer()
+                            Button { model.screenshot { shotMessage = $0 } } label: {
+                                Image(systemName: "camera")
+                                    .font(.system(size: 26)).foregroundStyle(.white)
+                                    .frame(width: 64, height: 64)
+                                    .background(.black.opacity(0.45), in: Circle())
+                            }
+                        }
+                    }
+                    .padding(.bottom, 18)
+                    if !locked {
                         VStack(spacing: 6) {
                             if !model.resolutionText.isEmpty {
                                 Text(model.resolutionText)
@@ -115,7 +141,7 @@ struct ShuVideoPlayerView: View {
                                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                                         .font(.title3).foregroundStyle(.white).padding(10)
                                 }
-                                Button { } label: {
+                                Button { withAnimation { model.rotate() } } label: {
                                     Image(systemName: "rectangle.portrait.rotate")
                                         .font(.title3).foregroundStyle(.white).padding(10)
                                 }
@@ -157,10 +183,12 @@ struct PlayerLayerView: UIViewRepresentable {
     let player: AVPlayer
     let gravity: AVLayerVideoGravity
     let aspect: CGFloat?
+    var onLayer: ((AVPlayerLayer) -> Void)? = nil
 
     func makeUIView(context: Context) -> PlayerUIView {
         let view = PlayerUIView()
         view.playerLayer.player = player
+        onLayer?(view.playerLayer)
         return view
     }
     func updateUIView(_ view: PlayerUIView, context: Context) {
@@ -221,12 +249,40 @@ final class VideoPlayerModel: ObservableObject {
     @Published var aiWorking = false
     @Published var aiMessage = ""
     @Published var resolutionText = ""
+    @Published var rotationSteps = 0
+    var playerLayerRef: AVPlayerLayer?
+    private var pipController: AVPictureInPictureController?
+
+    func rotate() { rotationSteps = (rotationSteps + 1) % 4 }
+
+    func togglePiP(_ message: @escaping (String) -> Void) {
+        guard AVPictureInPictureController.isPictureInPictureSupported() else {
+            message("这台设备不支持画中画")
+            return
+        }
+        if pipController == nil, let layer = playerLayerRef {
+            pipController = AVPictureInPictureController(playerLayer: layer)
+        }
+        guard let pip = pipController else {
+            message("画中画还没准备好，稍后再点")
+            return
+        }
+        if pip.isPictureInPictureActive {
+            pip.stopPictureInPicture()
+        } else if pip.isPictureInPicturePossible {
+            pip.startPictureInPicture()
+        } else {
+            message("画中画暂时开不了，先播放视频再点")
+        }
+    }
 
     var currentSubtitle: String? {
         externalSubtitles.first { currentTime >= $0.0 && currentTime <= $0.1 }?.2
     }
 
     func load(_ url: URL) {
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        try? AVAudioSession.sharedInstance().setActive(true)
         let asset = AVURLAsset(url: url)
         self.asset = asset
         self.videoURL = url
