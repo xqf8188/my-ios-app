@@ -72,35 +72,35 @@ struct ShuVideoPlayerView: View {
                     HStack {
                         Button { locked.toggle() } label: {
                             Image(systemName: locked ? "lock.fill" : "lock.open")
-                                .font(.system(size: 26)).foregroundStyle(.white)
-                                .frame(width: 64, height: 64)
+                                .font(.system(size: 20)).foregroundStyle(.white)
+                                .frame(width: 48, height: 48)
                                 .background(.black.opacity(0.45), in: Circle())
                         }
                         Spacer()
                         if !locked {
                             Button { model.seek(by: -10) } label: {
                                 Image(systemName: "gobackward.10")
-                                    .font(.system(size: 44)).foregroundStyle(.white)
-                                    .frame(width: 64, height: 64)
+                                    .font(.system(size: 34)).foregroundStyle(.white)
+                                    .frame(width: 48, height: 48)
                             }
                             Spacer()
                             Button { model.togglePlay() } label: {
                                 Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                                    .font(.system(size: 38)).foregroundStyle(.white)
-                                    .frame(width: 88, height: 88)
+                                    .font(.system(size: 28)).foregroundStyle(.white)
+                                    .frame(width: 64, height: 64)
                                     .background(.black.opacity(0.45), in: Circle())
                             }
                             Spacer()
                             Button { model.seek(by: 10) } label: {
                                 Image(systemName: "goforward.10")
-                                    .font(.system(size: 44)).foregroundStyle(.white)
-                                    .frame(width: 64, height: 64)
+                                    .font(.system(size: 34)).foregroundStyle(.white)
+                                    .frame(width: 48, height: 48)
                             }
                             Spacer()
                             Button { model.screenshot { shotMessage = $0 } } label: {
                                 Image(systemName: "camera")
-                                    .font(.system(size: 26)).foregroundStyle(.white)
-                                    .frame(width: 64, height: 64)
+                                    .font(.system(size: 20)).foregroundStyle(.white)
+                                    .frame(width: 48, height: 48)
                                     .background(.black.opacity(0.45), in: Circle())
                             }
                         }
@@ -152,7 +152,7 @@ struct ShuVideoPlayerView: View {
                         .padding(.horizontal, 16).padding(.bottom, 20)
                     }
                 }
-                .padding(.horizontal, 16).padding(.top, 56)
+                .padding(.horizontal, 16).padding(.top, 6)
             }
         }
         .alert("提示", isPresented: Binding(get: { !shotMessage.isEmpty },
@@ -241,6 +241,7 @@ final class VideoPlayerModel: ObservableObject {
     @Published var hue: Double = 0
     @Published var gamma: Double = 1
     private var observer: Any?
+    private var endObserver: NSObjectProtocol?
     private var asset: AVURLAsset?
     private var videoURL: URL?
     @Published var audioDelay: Double = 0
@@ -302,6 +303,14 @@ final class VideoPlayerModel: ObservableObject {
             forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] time in
             Task { @MainActor in self?.currentTime = time.seconds }
         }
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        endObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.isPlaying = false
+                self?.currentTime = self?.duration ?? 0
+            }
+        }
         player.play()
         player.rate = rate
         isPlaying = true
@@ -311,11 +320,22 @@ final class VideoPlayerModel: ObservableObject {
         player.pause()
         if let observer { player.removeTimeObserver(observer) }
         observer = nil
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        endObserver = nil
     }
 
     func togglePlay() {
-        if isPlaying { player.pause() } else { player.play(); player.rate = rate }
-        isPlaying.toggle()
+        if isPlaying {
+            player.pause()
+            isPlaying = false
+        } else {
+            if duration > 0, currentTime >= duration - 0.2 {
+                player.seek(to: .zero)
+                currentTime = 0
+            }
+            player.play(); player.rate = rate
+            isPlaying = true
+        }
     }
 
     func seek(by seconds: Double) { seek(to: currentTime + seconds) }
