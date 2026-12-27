@@ -176,7 +176,8 @@ final class VideoPlayerModel: ObservableObject {
     @Published var microDVDFPS: Double = 23.976
     @Published var aiLanguage = "zh-CN"
     @Published var aiWorking = false
-    @Published var aiMessage = 
+    @Published var aiMessage = ""
+    @Published var resolutionText = ""
 
     var currentSubtitle: String? {
         externalSubtitles.first { currentTime >= $0.0 && currentTime <= $0.1 }?.2
