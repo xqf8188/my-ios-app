@@ -344,15 +344,21 @@ struct VideoSettingsView: View {
                 Button("拉伸填充") { model.gravity = .resize; model.aspectRatio = nil }
                     .buttonStyle(.bordered)
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 10) {
-                ForEach([("4:3", 4.0/3), ("5:4", 5.0/4), ("16:9", 16.0/9), ("16:10", 16.0/10),
-                         ("18:9", 2.0), ("21:9", 21.0/9), ("2.39:1", 2.39)], id: \.0) { item in
-                    Button(item.0) {
-                        model.gravity = .resizeAspectFill
-                        model.aspectRatio = CGFloat(item.1)
-                    }
-                    .buttonStyle(.bordered)
+            aspectGrid
+        }
+    }
+
+    var aspectGrid: some View {
+        let ratios: [(String, Double)] = [("4:3", 1.333), ("5:4", 1.25), ("16:9", 1.778),
+                                          ("16:10", 1.6), ("18:9", 2.0), ("21:9", 2.333),
+                                          ("2.39:1", 2.39)]
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 10) {
+            ForEach(ratios, id: \.0) { item in
+                Button(item.0) {
+                    model.gravity = .resizeAspectFill
+                    model.aspectRatio = CGFloat(item.1)
                 }
+                .buttonStyle(.bordered)
             }
         }
     }
