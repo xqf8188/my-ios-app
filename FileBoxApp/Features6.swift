@@ -709,14 +709,25 @@ struct PDFPreview: UIViewRepresentable {
 
 struct MediaPreview: View {
     let url: URL
+    var body: some View {
+        if ["mp4","mov","m4v","mkv","avi","webm"].contains(url.pathExtension.lowercased()) {
+            ShuVideoPlayerView(url: url)
+        } else {
+            AudioPreviewView(url: url)
+        }
+    }
+}
+
+struct AudioPreviewView: View {
+    let url: URL
     @State private var player: AVPlayer?
     var body: some View {
-        VStack {
-            if let player {
-                VideoPlayerView(player: player)
-                    .frame(minHeight: 300)
-            }
+        VStack(spacing: 16) {
+            Image(systemName: "music.note").font(.system(size: 64)).foregroundStyle(.purple)
             Text(url.lastPathComponent).font(.caption).foregroundStyle(.secondary)
+            if let player {
+                VideoPlayerView(player: player).frame(height: 80)
+            }
         }
         .onAppear {
             player = AVPlayer(url: url)
