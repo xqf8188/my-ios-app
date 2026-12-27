@@ -18,6 +18,7 @@ struct ImageEditView: View {
     @State private var showWatermark = false
     @State private var watermarkText = ""
     @State private var working = false
+    @State private var pickMode: String?
 
     let columns = [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
 
@@ -28,9 +29,9 @@ struct ImageEditView: View {
                     editCard("去背景", icon: "wand.and.stars", color: .purple) { removeBackground() }
                     editCard("去除位置信息", icon: "location.slash", color: .green) { stripLocation() }
                     editCard("调整图片大小", icon: "arrow.up.left.and.arrow.down.right", color: .blue) { showResize = true }
-                    editCard("拼接图片", icon: "rectangle.stack", color: .teal) { stitch() }
+                    editCard("拼接图片", icon: "rectangle.stack", color: .teal) { pickMode = "stitch" }
                     editCard("网格切分", icon: "grid", color: .blue) { showGrid = true }
-                    editCard("图片转 GIF", icon: "photo.stack", color: .pink) { imagesToGIF() }
+                    editCard("图片转 GIF", icon: "photo.stack", color: .pink) { pickMode = "gif" }
                     editCard("GIF 转图片", icon: "rectangle.split.3x1", color: .red) { gifToImages() }
                     editCard("图片转文字", icon: "text.viewfinder", color: .gray) { ocr() }
                     editCard("图片水印", icon: "c.circle", color: .cyan) { showWatermark = true }
@@ -45,6 +46,14 @@ struct ImageEditView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("关闭") { dismiss() }
+                }
+            }
+            .sheet(isPresented: Binding(get: { pickMode != nil }, set: { if !$0 { pickMode = nil } })) {
+                InAppImagePicker(exclude: url) { urls in
+                    let mode = pickMode
+                    pickMode = nil
+                    if mode == "stitch" { stitch(with: urls) }
+                    else if mode == "gif" { imagesToGIF(with: urls) }
                 }
             }
             .alert("提示", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
@@ -237,8 +246,8 @@ struct ImageEditView: View {
     }
 
     // 拼接图片：当前图 + 再选几张，竖向拼
-    func stitch() {
-        DocPicker.present(types: [.image], multiple: true) { urls in
+    func stitch(with urls: [URL]) {
+        do {
             guard !urls.isEmpty else { return }
             var images: [UIImage] = []
             if let first = loadImage() { images.append(first) }
@@ -300,8 +309,8 @@ struct ImageEditView: View {
     }
 
     // 图片转 GIF：当前图 + 再选几张做帧
-    func imagesToGIF() {
-        DocPicker.present(types: [.image], multiple: true) { urls in
+    func imagesToGIF(with urls: [URL]) {
+        do {
             var images: [UIImage] = []
             if let first = loadImage() { images.append(first) }
             for picked in urls {
@@ -417,5 +426,60 @@ struct ImageEditView: View {
             (text as NSString).draw(at: point, withAttributes: attrs)
         }
         savePNG(result, name: baseName + "-水印")
+    }
+}
+
+
+// 读取 app 已导入的图片（不跳系统文件夹）
+struct InAppImagePicker: View {
+    let exclude: URL
+    var onPick: ([URL]) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var selected: Set<String> = []
+
+    var images: [URL] {
+        Categories.allFiles().filter {
+            ["jpg","jpeg","png","gif","heic","heif","webp","bmp","tiff","tif","avif"]
+                .contains($0.pathExtension.lowercased()) && $0.path != exclude.path
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if images.isEmpty {
+                    Text("Shu 里还没有其它导入的图片，先回首页导入图片再来。")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(images, id: \.path) { url in
+                    Button {
+                        if selected.contains(url.path) { selected.remove(url.path) }
+                        else { selected.insert(url.path) }
+                    } label: {
+                        HStack(spacing: 12) {
+                            FileThumbnail(entry: FileEntry(url: url), size: 40)
+                            Text(url.lastPathComponent).lineLimit(1)
+                            Spacer()
+                            if selected.contains(url.path) {
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.blue)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .navigationTitle("选 Shu 里的图片")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("确定（\(selected.count)）") {
+                        onPick(images.filter { selected.contains($0.path) })
+                    }
+                    .disabled(selected.isEmpty)
+                }
+            }
+        }
     }
 }

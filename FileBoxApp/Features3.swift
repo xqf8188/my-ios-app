@@ -429,6 +429,12 @@ struct GuideView: View {
             }
             .buttonStyle(.plain)
             .listRowBackground(Color.clear)
+            .swipeActions {
+                Button(role: .destructive) {
+                    try? FileManager.default.removeItem(at: url)
+                    notifyFilesChanged()
+                } label: { Label("删除", systemImage: "trash") }
+            }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -827,6 +833,13 @@ struct CategoryListView: View {
                         files = Categories.files(for: category)
                     } label: { Label("删除", systemImage: "trash") }
                 }
+                .swipeActions {
+                    Button(role: .destructive) {
+                        try? FileManager.default.removeItem(at: url)
+                        files = Categories.files(for: category)
+                        notifyFilesChanged()
+                    } label: { Label("删除", systemImage: "trash") }
+                }
             }
         }
         .listStyle(.plain)
@@ -1207,6 +1220,17 @@ struct MoreView: View {
                     }
                     pickerRow("文件排序", selection: $sortOption,
                               options: ["添加时间 ↑", "添加时间 ↓", "名称 ↑", "名称 ↓", "大小 ↑", "大小 ↓"])
+                        .onChange(of: sortOption) { _, value in
+                            let store = FileViewSettingsStore.shared
+                            switch value {
+                            case "添加时间 ↑": store.sortField = "创建日期"; store.sortAscending = true
+                            case "添加时间 ↓": store.sortField = "创建日期"; store.sortAscending = false
+                            case "名称 ↑": store.sortField = "名称"; store.sortAscending = true
+                            case "名称 ↓": store.sortField = "名称"; store.sortAscending = false
+                            case "大小 ↑": store.sortField = "大小"; store.sortAscending = true
+                            default: store.sortField = "大小"; store.sortAscending = false
+                            }
+                        }
                     pickerRow("HTML 预览", selection: $htmlPreview, options: ["源码", "网页"])
                     pickerRow("图片转换", selection: $imageQuality,
                               options: ["25%", "50%", "75%", "100%"])
