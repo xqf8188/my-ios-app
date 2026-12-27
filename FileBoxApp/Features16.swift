@@ -96,11 +96,11 @@ struct ShuVideoPlayerView: View {
             }
             .padding(.top, 8)
             }
+        }
             .alert("提示", isPresented: Binding(get: { !shotMessage.isEmpty },
                                                set: { if !$0 { shotMessage = "" } })) {
                 Button("好", role: .cancel) { shotMessage = "" }
             } message: { Text(shotMessage) }
-        }
         .onAppear { model.load(url) }
         .onDisappear { model.stop() }
         .sheet(isPresented: $showSettings) {
