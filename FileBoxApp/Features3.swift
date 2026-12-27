@@ -74,12 +74,7 @@ struct GuideView: View {
     @State private var searchText = ""
     @State private var counts: [String: Int] = [:]
     @State private var showImporter = false
-    @State private var importIsFolder = false
-    @State private var mounted: [MountedFolder] = []
     @State private var showMountPicker = false
-    @State private var pendingMountURLs: [URL] = []
-    @State private var mountName = ""
-    @State private var showMountName = false
     @State private var showPhotoPicker = false
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showNewFolder = false
@@ -130,13 +125,9 @@ struct GuideView: View {
             .background { ShuGuideBackground() }
             .navigationBarHidden(true)
             .fileImporter(isPresented: $showImporter,
-                          allowedContentTypes: importIsFolder ? [.folder] : [.item],
-                          allowsMultipleSelection: !importIsFolder) { result in
-                if importIsFolder {
-                    mountFolder(result)
-                } else {
+                          allowedContentTypes: [.item],
+                          allowsMultipleSelection: true) { result in
                     importFiles(result)
-                }
             }
             .photosPicker(isPresented: $showPhotoPicker,
                           selection: $photoItems,
@@ -171,23 +162,6 @@ struct GuideView: View {
                 Button("取消", role: .cancel) { newFolderName = "" }
                 Button("创建") { createFolder() }
             }
-            .alert("挂载文件夹名", isPresented: $showMountName) {
-                TextField("给这个挂载起个名", text: $mountName)
-                Button("取消", role: .cancel) { pendingMountURLs = [] }
-                Button("挂载") {
-                    let name = mountName.trimmingCharacters(in: .whitespaces)
-                    if MountedFolders.addCopyFiles(pendingMountURLs, name: name.isEmpty ? "挂载文件夹" : name) {
-                        mounted = MountedFolders.load()
-                        segment = 1
-                        importMessage = "已挂载 \(pendingMountURLs.count) 个文件，在外部数据里打开"
-                    } else {
-                        importMessage = "挂载失败，换几个文件试试"
-                    }
-                    pendingMountURLs = []
-                }
-            } message: {
-                Text("已选 \(pendingMountURLs.count) 个文件，复制进 Shu 挂载目录")
-            }
             .alert("导入", isPresented: Binding(
                 get: { importMessage != nil },
                 set: { if !$0 { importMessage = nil } })) {
@@ -195,9 +169,9 @@ struct GuideView: View {
             } message: {
                 Text(importMessage ?? "")
             }
-            .onAppear { refreshCounts(); mounted = MountedFolders.load() }
+            .onAppear { refreshCounts() }
             .onReceive(NotificationCenter.default.publisher(for: .shuFilesChanged)) { _ in
-                refreshCounts(); mounted = MountedFolders.load()
+                refreshCounts()
             }
             .sheet(isPresented: $showReorder) {
                 CategoryReorderView(order: $categoryOrder)
@@ -268,9 +242,7 @@ struct GuideView: View {
                 Button { showReorder = true } label: {
                     Label("调整文件夹位置", systemImage: "arrow.up.arrow.down")
                 }
-                EditMenuExtras {
-                    presentMountPicker()
-                }
+                EditMenuExtras()
             } label: {
                 Text("编辑")
                     .font(.title3)
@@ -440,40 +412,11 @@ struct GuideView: View {
         .scrollContentBackground(.hidden)
     }
 
-    func presentMountPicker() {
-        // 参考 LocalMount 修复版：直接用 SwiftUI fileImporter 选文件夹，
-        // 不把 UIKit 选择器嵌套进 sheet；挂载后保持访问权限（1.0.28）
-        importIsFolder = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            showImporter = true
-        }
-    }
 
-    func presentMountFilesPicker() {
-        // 复制挂载：多选文件复制进 Shu
-        DocPicker.present(types: [.item], multiple: true) { urls in
-            guard !urls.isEmpty else { return }
-            pendingMountURLs = urls
-            mountName = ""
-            showMountName = true
-        }
-    }
 
-    func mountFolder(_ result: Result<[URL], Error>) {
-        switch result {
-        case .failure(let error):
-            importMessage = "挂载失败：\(error.localizedDescription)"
-        case .success(let urls):
-            guard let url = urls.first else { return }
-            if MountedFolders.add(url) {
-                mounted = MountedFolders.load()
-                segment = 1
-                importMessage = "已挂载「\(url.lastPathComponent)」，在外部数据里打开"
-            } else {
-                importMessage = "挂载失败，这个文件夹拿不到长期访问权限"
-            }
-        }
-    }
+
+
+
 
     func downloadToDocuments() async {
         let text = downloadURL.trimmingCharacters(in: .whitespaces)
@@ -619,14 +562,7 @@ struct CategoryListView: View {
                             ? "PDF 已合并" : "Shu 文件里 PDF 不足 2 个"
                         files = Categories.files(for: category)
                     } label: { Label("合并本文件夹 PDF", systemImage: "doc.on.doc") }
-                    EditMenuExtras {
-                        FolderPickerPresenter.present { url in
-                            guard let url else { return }
-                            message = MountedFolders.addCopy(url)
-                                ? "已挂载「\(url.lastPathComponent)」，回首页外部数据里打开"
-                                : "挂载失败，这个文件夹拿不到长期访问权限，换个文件夹试试"
-                        }
-                    }
+                    EditMenuExtras()
                 } label: {
                     Image(systemName: "plus").font(.title3)
                 }

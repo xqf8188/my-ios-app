@@ -352,7 +352,7 @@ struct WebDAVBrowserView: View {
     }
 }
 
-// MARK: - iCloud 云盘（有容器直接打开，没有就引导挂载 iCloud 文件夹）
+// MARK: - iCloud 云盘（有容器直接打开，没有就说明替代办法）
 
 struct ICloudView: View {
     @State private var containerURL: URL?

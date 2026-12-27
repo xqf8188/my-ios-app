@@ -446,14 +446,7 @@ ToolbarItem(placement: .topBarTrailing) {
                         if FileClipboard.url != nil {
                             Button { pasteFile() } label: { Label("粘贴到这里", systemImage: "doc.on.clipboard") }
                         }
-                        EditMenuExtras {
-                            FolderPickerPresenter.present { url in
-                                guard let url else { return }
-                                message = MountedFolders.addCopy(url)
-                                    ? "已挂载「\(url.lastPathComponent)」，回首页外部数据里打开"
-                                    : "挂载失败，这个文件夹拿不到长期访问权限，换个文件夹试试"
-                            }
-                        }
+                        EditMenuExtras()
                     } label: {
                         Image(systemName: "plus")
                             .font(.title3)
@@ -491,14 +484,7 @@ ToolbarItem(placement: .topBarTrailing) {
                         if FileClipboard.url != nil {
                             Button { pasteFile() } label: { Label("粘贴到这里", systemImage: "doc.on.clipboard") }
                         }
-                        EditMenuExtras {
-                            FolderPickerPresenter.present { url in
-                                guard let url else { return }
-                                message = MountedFolders.addCopy(url)
-                                    ? "已挂载「\(url.lastPathComponent)」，回首页外部数据里打开"
-                                    : "挂载失败，这个文件夹拿不到长期访问权限，换个文件夹试试"
-                            }
-                        }
+                        EditMenuExtras()
                     } label: {
                         Image(systemName: "plus")
                             .font(.title3)
