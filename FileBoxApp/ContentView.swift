@@ -141,8 +141,8 @@ struct FileThumbnail: View {
                 Image(uiImage: thumbnail)
                     .resizable()
                     .scaledToFill()
-                    .frame(width: size, height: size)
-                    .clipShape(RoundedRectangle(cornerRadius: size * 0.18))
+                    .frame(width: size * 0.62, height: size)
+                    .clipShape(RoundedRectangle(cornerRadius: size * 0.10))
                 if !ext.isEmpty {
                     Text(ext)
                         .font(.system(size: max(size * 0.22, 7), weight: .bold))
@@ -233,19 +233,42 @@ struct ShuDocumentIcon: View {
             }
             .fill(Color(white: 0.88))
             .frame(width: w, height: h, alignment: .topLeading)
-            VStack(spacing: size * 0.06) {
-                Image(systemName: symbol)
-                    .font(.system(size: size * 0.34, weight: .semibold))
-                    .foregroundStyle(Color(white: 0.62))
+            VStack(spacing: 0) {
+                if ArchiveEngine.isArchive(entry.url) {
+                    ZStack {
+                        VStack(spacing: size * 0.045) {
+                            ForEach(0..<4, id: \.self) { i in
+                                RoundedRectangle(cornerRadius: 1)
+                                    .fill(Color(white: 0.62))
+                                    .frame(width: size * 0.16, height: size * 0.045)
+                                    .offset(x: i % 2 == 0 ? -size * 0.035 : size * 0.035)
+                            }
+                        }
+                        .padding(.top, size * 0.22)
+                        Capsule()
+                            .fill(Color(white: 0.55))
+                            .frame(width: size * 0.13, height: size * 0.24)
+                            .overlay(Circle().fill(Color.white)
+                                .frame(width: size * 0.06, height: size * 0.06)
+                                .offset(y: size * 0.055))
+                            .offset(y: -size * 0.10)
+                    }
+                } else {
+                    Image(systemName: symbol)
+                        .font(.system(size: size * 0.34, weight: .semibold))
+                        .foregroundStyle(Color(white: 0.62))
+                        .padding(.top, size * 0.18)
+                }
+                Spacer()
                 if !ext.isEmpty {
                     Text(ext)
-                        .font(.system(size: max(size * 0.2, 6), weight: .semibold))
-                        .foregroundStyle(Color(white: 0.66))
+                        .font(.system(size: max(size * 0.2, 6), weight: .medium))
+                        .foregroundStyle(Color(white: 0.70))
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
+                        .padding(.bottom, size * 0.07)
                 }
             }
-            .padding(.top, size * 0.14)
         }
         .frame(width: w, height: h)
     }
