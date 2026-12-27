@@ -369,7 +369,7 @@ struct ICloudView: View {
                         .foregroundStyle(.secondary)
                     Text("当前签名没有 iCloud 容器，Shu 自己的 iCloud 目录打不开。")
                         .multilineTextAlignment(.center)
-                    Text("替代办法：回外部数据点挂载文件夹，在选择器里进 iCloud 云盘，选中要用的文件夹点打开，挂载后就能在外部数据里直接打开，文件是活的。")
+                    Text("替代办法：在文件 App 里把 iCloud 文件分享或拷贝到 Shu，再回 Shu 打开。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)

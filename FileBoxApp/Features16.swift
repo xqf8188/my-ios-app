@@ -21,92 +21,100 @@ struct ShuVideoPlayerView: View {
             Color.black.ignoresSafeArea()
             PlayerLayerView(player: model.player, gravity: model.gravity, aspect: model.aspectRatio)
                 .ignoresSafeArea()
+                .onTapGesture { withAnimation { showControls.toggle() } }
             if let text = model.currentSubtitle, !text.isEmpty {
-                if showControls || locked {
-            VStack {
+                VStack {
                     Spacer()
                     Text(text)
-                        .font(.headline)
-                        .foregroundStyle(.white)
+                        .font(.headline).foregroundStyle(.white)
                         .padding(.horizontal, 10).padding(.vertical, 4)
                         .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
-                        .padding(.bottom, 90)
+                        .padding(.bottom, 110)
                 }
+                .allowsHitTesting(false)
             }
-            VStack {
-                HStack {
-                    Button { dismissPlayer() } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.title3).foregroundStyle(.white)
-                            .padding(10).background(.black.opacity(0.4), in: Circle())
-                    }
-                    Button { locked.toggle() } label: {
-                        Image(systemName: locked ? "lock.fill" : "lock.open")
-                            .font(.title3).foregroundStyle(.white)
-                            .padding(10).background(.black.opacity(0.4), in: Circle())
+            if showControls || locked {
+                VStack {
+                    HStack {
+                        Button { dismissPlayer() } label: {
+                            Image(systemName: "chevron.down").font(.title3).foregroundStyle(.white)
+                                .padding(10).background(.black.opacity(0.45), in: Circle())
+                        }
+                        Button { locked.toggle() } label: {
+                            Image(systemName: locked ? "lock.fill" : "lock.open").font(.title3).foregroundStyle(.white)
+                                .padding(10).background(.black.opacity(0.45), in: Circle())
+                        }
+                        Text(url.lastPathComponent).font(.headline).foregroundStyle(.white)
+                            .lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        if !locked {
+                            Button { tab = 1; showSettings = true } label: {
+                                Image(systemName: "captions.bubble").font(.title3).foregroundStyle(.white)
+                                    .padding(10)
+                            }
+                            Button { showSettings = true } label: {
+                                Image(systemName: "slider.horizontal.3").font(.title3).foregroundStyle(.white)
+                                    .padding(10).background(.black.opacity(0.45), in: Circle())
+                            }
+                        }
                     }
                     Spacer()
                     if !locked {
-                    Button { model.screenshot { shotMessage = $0 } } label: {
-                        Image(systemName: "camera")
-                            .font(.title3).foregroundStyle(.white)
-                            .padding(10).background(.black.opacity(0.4), in: Circle())
-                    }
-                    Button { showSettings = true } label: {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.title3).foregroundStyle(.white)
-                            .padding(10).background(.black.opacity(0.4), in: Circle())
-                    }
-                    }
-                }
-                Spacer()
-                HStack(spacing: 36) {
-                    if !locked {
-                    Button { model.seek(by: -10) } label: {
-                        Image(systemName: "gobackward.10").font(.title).foregroundStyle(.white)
-                    }
-                    Button { model.togglePlay() } label: {
-                        Image(systemName: model.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                            .font(.system(size: 64)).foregroundStyle(.white)
-                    }
-                    Button { model.seek(by: 10) } label: {
-                        Image(systemName: "goforward.10").font(.title).foregroundStyle(.white)
-                    }
-                    }
-                }
-                HStack(spacing: 10) {
-                    Text(model.timeText(model.currentTime)).font(.caption).foregroundStyle(.white)
-                    if !model.resolutionText.isEmpty {
-                    Text(model.resolutionText)
-                        .font(.footnote).foregroundStyle(.white.opacity(0.85))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                Slider(value: Binding(get: { model.currentTime },
-                                          set: { model.seek(to: $0) }),
-                           in: 0...max(model.duration, 1))
-                    Text("-" + model.timeText(max(model.duration - model.currentTime, 0)))
-                        .font(.caption).foregroundStyle(.white)
-                    Menu {
-                        ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0], id: \.self) { rate in
-                            Button("\(rate, specifier: "%g")×") { model.setRate(Float(rate)) }
+                        HStack {
+                            Button { locked.toggle() } label: { Image(systemName: locked ? "lock.fill" : "lock.open").font(.title3).foregroundStyle(.white).padding(14).background(.black.opacity(0.4), in: Circle()) }
+                            Spacer()
+                            Button { model.seek(by: -10) } label: {
+                                Image(systemName: "gobackward.10").font(.largeTitle).foregroundStyle(.white)
+                                    .padding(12).background(.black.opacity(0.35), in: Circle())
+                            }
+                            Button { model.togglePlay() } label: {
+                                Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                                    .font(.system(size: 36)).foregroundStyle(.white)
+                                    .padding(22).background(.black.opacity(0.45), in: Circle())
+                            }
+                            Button { model.seek(by: 10) } label: {
+                                Image(systemName: "goforward.10").font(.largeTitle).foregroundStyle(.white)
+                                    .padding(12).background(.black.opacity(0.35), in: Circle())
+                            }
+                            Spacer()
+                            Button { model.screenshot { shotMessage = $0 } } label: { Image(systemName: "camera").font(.title3).foregroundStyle(.white).padding(14).background(.black.opacity(0.4), in: Circle()) }
                         }
-                    } label: {
-                        Text("\(model.rate, specifier: "%g")×")
-                            .font(.caption.bold()).foregroundStyle(.white)
-                            .padding(.horizontal, 8).padding(.vertical, 4)
-                            .background(.white.opacity(0.2), in: Capsule())
+                        Spacer()
+                        VStack(spacing: 6) {
+                            if !model.resolutionText.isEmpty {
+                                Text(model.resolutionText)
+                                    .font(.footnote).foregroundStyle(.white.opacity(0.9))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            HStack(spacing: 10) {
+                                Text(model.timeText(model.currentTime)).font(.caption).foregroundStyle(.white)
+                                Slider(value: Binding(get: { model.currentTime },
+                                                      set: { model.seek(to: $0) }),
+                                       in: 0...max(model.duration, 1))
+                                Text("-" + model.timeText(max(model.duration - model.currentTime, 0)))
+                                    .font(.caption).foregroundStyle(.white)
+                                Menu {
+                                    ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0], id: \.self) { rate in
+                                        Button("\(rate, specifier: "%g")×") { model.setRate(Float(rate)) }
+                                    }
+                                } label: {
+                                    Text("\(model.rate, specifier: "%g")×")
+                                        .font(.caption.bold()).foregroundStyle(.white)
+                                        .padding(.horizontal, 8).padding(.vertical, 4)
+                                        .background(.white.opacity(0.25), in: Capsule())
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 16).padding(.bottom, 20)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 12)
-            }
-            .padding(.top, 8)
+                .padding(.horizontal, 16).padding(.top, 56)
             }
         }
-            .alert("提示", isPresented: Binding(get: { !shotMessage.isEmpty },
-                                               set: { if !$0 { shotMessage = "" } })) {
-                Button("好", role: .cancel) { shotMessage = "" }
-            } message: { Text(shotMessage) }
+        .alert("提示", isPresented: Binding(get: { !shotMessage.isEmpty },
+                                           set: { if !$0 { shotMessage = "" } })) {
+            Button("好", role: .cancel) { shotMessage = "" }
+        } message: { Text(shotMessage) }
         .onAppear { model.load(url) }
         .onDisappear { model.stop() }
         .sheet(isPresented: $showSettings) {
@@ -467,6 +475,8 @@ struct VideoSettingsView: View {
                     .padding(.horizontal)
                 }
             }
+            .background(Color.black.opacity(0.92).ignoresSafeArea())
+            .preferredColorScheme(.dark)
             .navigationTitle("视频设置")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
