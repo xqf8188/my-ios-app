@@ -16,6 +16,8 @@ struct ShuVideoPlayerView: View {
     @State private var showControls = true
     @Environment(\.dismiss) private var dismissPlayer
     @State private var shotMessage = ""
+    @State private var videoScale: CGFloat = 1
+    @State private var lastVideoScale: CGFloat = 1
 
     var body: some View {
         ZStack {
@@ -26,11 +28,19 @@ struct ShuVideoPlayerView: View {
                                 onLayer: { model.playerLayerRef = $0 })
                     .frame(width: rotated ? geo.size.height : geo.size.width,
                            height: rotated ? geo.size.width : geo.size.height)
+                    .scaleEffect(videoScale)
                     .rotationEffect(.degrees(Double(model.rotationSteps * 90)))
                     .position(x: geo.size.width / 2, y: geo.size.height / 2)
             }
             .ignoresSafeArea()
             .onTapGesture { withAnimation { showControls.toggle() } }
+            .simultaneousGesture(
+                MagnifyGesture()
+                    .onChanged { value in
+                        videoScale = min(max(lastVideoScale * value.magnification, 0.5), 4)
+                    }
+                    .onEnded { _ in lastVideoScale = videoScale }
+            )
             if let text = model.currentSubtitle, !text.isEmpty {
                 VStack {
                     Spacer()
