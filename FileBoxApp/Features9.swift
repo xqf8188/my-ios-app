@@ -152,12 +152,17 @@ struct EditMenuExtras: View {
 // 图标模式单元格
 struct FileGridCell: View {
     let entry: FileEntry
+    var selecting = false
+    var selected = false
     var body: some View {
         VStack(spacing: 6) {
             if entry.isDirectory {
                 ShuFolderIcon(symbol: "folder")
             } else {
                 FileThumbnail(entry: entry, size: 64)
+            }
+            if selecting {
+                SelectionCircle(selected: selected)
             }
             Text(entry.name)
                 .font(.caption)

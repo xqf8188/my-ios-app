@@ -470,3 +470,94 @@ enum Compressor {
         return out
     }
 }
+
+// MARK: - 长按菜单里的压缩子菜单（在解压到这里上面）
+
+struct CompressMenuItems: View {
+    let onCompress: () -> Void
+    let onSettings: () -> Void
+    @ObservedObject private var s = CompressSettings.shared
+    var body: some View {
+        Menu {
+            Button { onCompress() } label: { Label("开始压缩", systemImage: "archivebox.fill") }
+            Button { s.passwordProtect.toggle() } label: {
+                Label("密码保护\(s.passwordProtect ? "（开）" : "（关）")",
+                      systemImage: s.passwordProtect ? "checkmark.circle.fill" : "circle")
+            }
+            Button { s.splitCompress.toggle() } label: {
+                Label("分卷压缩\(s.splitCompress ? "（开）" : "（关）")",
+                      systemImage: s.splitCompress ? "checkmark.circle.fill" : "circle")
+            }
+            Button { onSettings() } label: { Label("压缩设置", systemImage: "slider.horizontal.3") }
+        } label: {
+            Label("压缩", systemImage: "archivebox")
+        }
+    }
+}
+
+// 选择圈（图标下方）
+struct SelectionCircle: View {
+    let selected: Bool
+    var body: some View {
+        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+            .font(.title3)
+            .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+    }
+}
+
+extension Compressor {
+    // 多选压缩：批量方式为一个包时合并成一个，否则逐个压缩
+    static func compress(sources: [URL], in dir: URL) -> (Bool, String) {
+        let s = CompressSettings.shared
+        if sources.count == 1 { return compress(source: sources[0], in: dir) }
+        if !s.batchOne {
+            var made = 0
+            for src in sources where compress(source: src, in: dir).0 { made += 1 }
+            return made > 0 ? (true, "已生成 \(made) 个压缩包") : (false, "压缩失败")
+        }
+        if s.passwordProtect && s.password.isEmpty {
+            return (false, "已开密码保护，先在压缩设置里填压缩密码")
+        }
+        var files: [(name: String, url: URL)] = []
+        for src in sources { files += collect(src) }
+        guard !files.isEmpty else { return (false, "没有可压缩的文件") }
+        // 借用单源打包逻辑：临时文件夹软链接不方便，直接按格式打包
+        var format = s.splitCompress ? s.splitFormat : s.format
+        if s.passwordProtect { format = "zip" }
+        let level = s.level == 0 ? 6 : s.level
+        let data: Data
+        var ext = format
+        switch format {
+        case "zip":
+            data = makeZip(files, level: level, password: s.passwordProtect ? s.password : nil)
+        case "tar":
+            data = makeTar(files)
+        case "tar.gz", "tar.bz2":
+            let tar = makeTar(files)
+            data = wrapCompress(tar, kind: String(format.dropFirst(4)), level: level) ?? tar
+        case "7z":
+            data = make7z(files)
+        default:
+            data = wrapCompress(makeTar(files), kind: format, level: level) ?? makeTar(files)
+            ext = "tar." + format
+        }
+        let base = "所选文件.\(ext)"
+        if s.splitCompress {
+            let partSize = max(s.splitSizeMB, 1) * 1024 * 1024
+            let count = max(1, (data.count + partSize - 1) / partSize)
+            if count > 1 {
+                for i in 0..<count {
+                    let name = String(format: "%@.%03d", base, i + 1)
+                    let dest = FileStore.uniqueURL(in: dir, name: name)
+                    guard (try? data.subdata(in: (i * partSize)..<min((i + 1) * partSize, data.count)).write(to: dest)) != nil else {
+                        return (false, "分卷写入失败")
+                    }
+                }
+                return (true, "已分卷压缩为 \(count) 卷")
+            }
+        }
+        let dest = FileStore.uniqueURL(in: dir, name: base)
+        guard (try? data.write(to: dest)) != nil else { return (false, "压缩失败") }
+        return (true, "已压缩为 \(dest.lastPathComponent)")
+    }
+}

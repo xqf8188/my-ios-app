@@ -299,6 +299,9 @@ struct FolderView: View {
     @State private var passwordTarget: FileEntry?
     @State private var showMountPicker = false
     @State private var archivePassword = ""
+    @State private var selecting = false
+    @State private var selectedPaths: Set<String> = []
+    @State private var showCompressSettings = false
 
     var body: some View {
         AnyView(fileList)
@@ -406,6 +409,25 @@ struct FolderView: View {
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
             }
         }
+        .sheet(isPresented: $showCompressSettings) {
+            NavigationStack { CompressSettingsView() }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if selecting {
+                HStack {
+                    Button("取消") { selecting = false; selectedPaths = [] }
+                    Spacer()
+                    Text("已选 \(selectedPaths.count) 个")
+                    Spacer()
+                    Button("压缩所选") { Task { await compressSelected() } }
+                        .disabled(selectedPaths.isEmpty)
+                    Button("删除所选", role: .destructive) { deleteSelected() }
+                        .disabled(selectedPaths.isEmpty)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .background(.regularMaterial)
+            }
+        }
         .onAppear { reload() }
         .onReceive(NotificationCenter.default.publisher(for: .shuFilesChanged)) { _ in reload() }
         .onChange(of: settings.sortField) { _, _ in reload() }
@@ -433,7 +455,14 @@ struct FolderView: View {
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 12)], spacing: 12) {
                 ForEach(filteredEntries) { entry in
-                    if entry.isDirectory {
+                    if selecting {
+                        Button { toggleSelect(entry) } label: {
+                            FileGridCell(entry: entry, selecting: true,
+                                         selected: selectedPaths.contains(entry.url.path))
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu { menu(entry) }
+                    } else if entry.isDirectory {
                         NavigationLink {
                             FolderView(dir: entry.url, title: entry.name)
                         } label: {
@@ -567,7 +596,11 @@ ToolbarItem(placement: .topBarTrailing) {
 
     @ViewBuilder
     func entryCell(_ entry: FileEntry) -> some View {
-        if entry.isDirectory {
+        if selecting {
+            Button { toggleSelect(entry) } label: { row(entry) }
+                .buttonStyle(.plain)
+                .contextMenu { menu(entry) }
+        } else if entry.isDirectory {
             NavigationLink {
                 FolderView(dir: entry.url, title: entry.name)
             } label: {
@@ -587,7 +620,12 @@ ToolbarItem(placement: .topBarTrailing) {
 
     func row(_ entry: FileEntry) -> some View {
         HStack(spacing: 12) {
-            FileThumbnail(entry: entry, size: 36)
+            VStack(spacing: 4) {
+                FileThumbnail(entry: entry, size: 36)
+                if selecting {
+                    SelectionCircle(selected: selectedPaths.contains(entry.url.path))
+                }
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.name).lineLimit(1)
                 Text(entry.subtitleText).font(.caption).foregroundStyle(.secondary)
@@ -598,15 +636,20 @@ ToolbarItem(placement: .topBarTrailing) {
 
     @ViewBuilder
     func menu(_ entry: FileEntry) -> some View {
+        Button {
+            selecting = true
+            selectedPaths.insert(entry.url.path)
+        } label: { Label("选择", systemImage: "checkmark.circle") }
         if !entry.isDirectory {
             Button { previewURL = entry.url } label: { Label("预览", systemImage: "eye") }
         }
         Button { shareURL = entry.url } label: { Label("分享 / 导出", systemImage: "square.and.arrow.up") }
+        CompressMenuItems(onCompress: { Task { await zip(entry) } },
+                          onSettings: { showCompressSettings = true })
         if ArchiveEngine.isArchive(entry.url) {
             Button { Task { await unzip(entry, password: nil) } } label: { Label("解压到这里", systemImage: "doc.zipper") }
             Button { passwordTarget = entry } label: { Label("输入密码解压", systemImage: "lock.open") }
         }
-        Button { Task { await zip(entry) } } label: { Label("压缩", systemImage: "archivebox") }
         if AssetExtractor.canExtract(entry.url) {
             Button { Task { await extractAssets(entry) } } label: { Label("提取内嵌素材/帧", systemImage: "photo.stack") }
         }
@@ -722,6 +765,38 @@ ToolbarItem(placement: .topBarTrailing) {
         } catch {
             message = "下载失败：\(error.localizedDescription)"
         }
+    }
+
+    func toggleSelect(_ entry: FileEntry) {
+        if selectedPaths.contains(entry.url.path) {
+            selectedPaths.remove(entry.url.path)
+        } else {
+            selectedPaths.insert(entry.url.path)
+        }
+    }
+
+    func deleteSelected() {
+        for path in selectedPaths {
+            try? FileManager.default.removeItem(atPath: path)
+        }
+        selecting = false
+        selectedPaths = []
+        reload()
+        notifyFilesChanged()
+    }
+
+    func compressSelected() async {
+        busy = true
+        defer { busy = false }
+        let sources = selectedPaths.map { URL(fileURLWithPath: $0) }
+        let targetDir = dir
+        let result = await Task.detached(priority: .userInitiated) {
+            Compressor.compress(sources: sources, in: targetDir)
+        }.value
+        selecting = false
+        selectedPaths = []
+        reload()
+        message = result.1
     }
 
     func zip(_ entry: FileEntry) async {

@@ -540,6 +540,9 @@ struct CategoryListView: View {
     @State private var downloadURL = ""
     @State private var showScanner = false
     @State private var showMountPicker = false
+    @State private var selecting = false
+    @State private var selectedPaths: Set<String> = []
+    @State private var showCompressSettings = false
 
     var body: some View {
         Group {
@@ -547,6 +550,25 @@ struct CategoryListView: View {
                 gridBody
             } else {
                 listBody
+            }
+        }
+        .sheet(isPresented: $showCompressSettings) {
+            NavigationStack { CompressSettingsView() }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if selecting {
+                HStack {
+                    Button("取消") { selecting = false; selectedPaths = [] }
+                    Spacer()
+                    Text("已选 \(selectedPaths.count) 个")
+                    Spacer()
+                    Button("压缩所选") { Task { await compressSelected() } }
+                        .disabled(selectedPaths.isEmpty)
+                    Button("删除所选", role: .destructive) { deleteSelected() }
+                        .disabled(selectedPaths.isEmpty)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .background(.regularMaterial)
             }
         }
         .toolbar {
@@ -677,13 +699,22 @@ struct CategoryListView: View {
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 12)], spacing: 12) {
                 ForEach(files, id: \.path) { url in
-                    Button { previewURL = url } label: {
-                        FileGridCell(entry: FileEntry(url: url))
+                    Button {
+                        if selecting { toggleSelect(url) } else { previewURL = url }
+                    } label: {
+                        FileGridCell(entry: FileEntry(url: url), selecting: selecting,
+                                     selected: selectedPaths.contains(url.path))
                     }
                     .buttonStyle(.plain)
                     .contextMenu {
+                        Button {
+                            selecting = true
+                            selectedPaths.insert(url.path)
+                        } label: { Label("选择", systemImage: "checkmark.circle") }
                         Button { previewURL = url } label: { Label("预览", systemImage: "eye") }
                         Button { shareURL = url } label: { Label("分享 / 导出", systemImage: "square.and.arrow.up") }
+                        CompressMenuItems(onCompress: { Task { await compress(url) } },
+                                          onSettings: { showCompressSettings = true })
                         if ArchiveEngine.isArchive(url) {
                             Button { Task { await extract(url, password: nil) } } label: { Label("解压到这里", systemImage: "doc.zipper") }
                             Button { passwordURL = url } label: { Label("输入密码解压", systemImage: "lock.open") }
@@ -734,9 +765,16 @@ struct CategoryListView: View {
                 Text("暂无文件").foregroundStyle(.secondary)
             }
             ForEach(files, id: \.path) { url in
-                Button { previewURL = url } label: {
+                Button {
+                    if selecting { toggleSelect(url) } else { previewURL = url }
+                } label: {
                     HStack(spacing: 12) {
-                        FileThumbnail(entry: FileEntry(url: url), size: 36)
+                        VStack(spacing: 4) {
+                            FileThumbnail(entry: FileEntry(url: url), size: 36)
+                            if selecting {
+                                SelectionCircle(selected: selectedPaths.contains(url.path))
+                            }
+                        }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(url.lastPathComponent).lineLimit(1)
                             Text(FileEntry(url: url).subtitleText)
@@ -746,13 +784,18 @@ struct CategoryListView: View {
                 }
                 .buttonStyle(.plain)
                 .contextMenu {
+                    Button {
+                        selecting = true
+                        selectedPaths.insert(url.path)
+                    } label: { Label("选择", systemImage: "checkmark.circle") }
                     Button { previewURL = url } label: { Label("预览", systemImage: "eye") }
                     Button { shareURL = url } label: { Label("分享 / 导出", systemImage: "square.and.arrow.up") }
+                    CompressMenuItems(onCompress: { Task { await compress(url) } },
+                                      onSettings: { showCompressSettings = true })
                     if ArchiveEngine.isArchive(url) {
                         Button { Task { await extract(url, password: nil) } } label: { Label("解压到这里", systemImage: "doc.zipper") }
                         Button { passwordURL = url } label: { Label("输入密码解压", systemImage: "lock.open") }
                     }
-                    Button { Task { await compress(url) } } label: { Label("压缩", systemImage: "archivebox") }
                     if AssetExtractor.canExtract(url) {
                         Button { Task { await extractAssets(url) } } label: { Label("提取内嵌素材/帧", systemImage: "photo.stack") }
                     }
@@ -811,6 +854,37 @@ struct CategoryListView: View {
         }
         .onChange(of: settings.sortField) { _, _ in files = Categories.files(for: category) }
         .onChange(of: settings.sortAscending) { _, _ in files = Categories.files(for: category) }
+    }
+
+    func toggleSelect(_ url: URL) {
+        if selectedPaths.contains(url.path) {
+            selectedPaths.remove(url.path)
+        } else {
+            selectedPaths.insert(url.path)
+        }
+    }
+
+    func deleteSelected() {
+        for path in selectedPaths {
+            try? FileManager.default.removeItem(atPath: path)
+        }
+        selecting = false
+        selectedPaths = []
+        files = Categories.files(for: category)
+        notifyFilesChanged()
+    }
+
+    func compressSelected() async {
+        busy = true
+        defer { busy = false }
+        let sources = selectedPaths.map { URL(fileURLWithPath: $0) }
+        let result = await Task.detached(priority: .userInitiated) {
+            Compressor.compress(sources: sources, in: FileStore.documents)
+        }.value
+        selecting = false
+        selectedPaths = []
+        files = Categories.files(for: category)
+        message = result.1
     }
 
     func extract(_ url: URL, password: String?) async {
@@ -1141,7 +1215,6 @@ struct MoreView: View {
     @AppStorage("gifQuality") private var gifQuality = "质量高"
     @AppStorage("gifColor") private var gifColor = "全彩"
     @State private var showReset = false
-    @ObservedObject private var compressSettings = CompressSettings.shared
     @State private var cacheText = ""
 
     var body: some View {
@@ -1174,19 +1247,6 @@ struct MoreView: View {
                     pickerRow("GIF 质量", selection: $gifQuality,
                               options: ["质量低", "质量中", "质量高", "质量极高", "质量最佳"])
                     pickerRow("GIF 颜色", selection: $gifColor, options: ["全彩", "彩色", "灰度", "黑白"])
-                }
-                Section {
-                    Toggle("密码保护", isOn: $compressSettings.passwordProtect)
-                    Toggle("分卷压缩", isOn: $compressSettings.splitCompress)
-                    NavigationLink {
-                        CompressSettingsView()
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("压缩设置")
-                            Text(compressSettings.summary)
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }
                 }
                 Section {
                     Button(role: .destructive) { showReset = true } label: {

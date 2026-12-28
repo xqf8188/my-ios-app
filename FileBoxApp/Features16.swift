@@ -32,7 +32,8 @@ struct ShuVideoPlayerView: View {
                            height: rotated ? geo.size.width : geo.size.height)
                     .scaleEffect(videoScale)
                     .rotationEffect(.degrees(Double(model.rotationSteps * 90)))
-                    .position(x: geo.size.width / 2 + videoOffset.width, y: geo.size.height / 2 + videoOffset.height)
+                    .offset(videoOffset)
+                    .position(x: geo.size.width / 2, y: geo.size.height / 2)
             }
             .ignoresSafeArea()
             .onTapGesture { withAnimation { showControls.toggle() } }
