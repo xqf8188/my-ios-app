@@ -271,12 +271,13 @@ enum Compressor {
         guard status == Z_OK else { return nil }
         defer { deflateEnd(&stream) }
         var out = Data(count: data.count + 1024)
+        let outCapacity = out.count
         let result: Int32 = data.withUnsafeBytes { src in
             out.withUnsafeMutableBytes { dst in
                 stream.next_in = UnsafeMutablePointer(mutating: src.baseAddress!.assumingMemoryBound(to: Bytef.self))
                 stream.avail_in = uInt(data.count)
                 stream.next_out = dst.baseAddress!.assumingMemoryBound(to: Bytef.self)
-                stream.avail_out = uInt(out.count)
+                stream.avail_out = uInt(outCapacity)
                 return zlib.deflate(&stream, Z_FINISH)
             }
         }
@@ -334,9 +335,10 @@ enum Compressor {
             return out
         case "br":
             var out = Data(count: raw.count + 1024)
+            let outCapacity = out.count
             let written: Int = raw.withUnsafeBytes { src in
                 out.withUnsafeMutableBytes { dst in
-                    compression_encode_buffer(dst.baseAddress!.assumingMemoryBound(to: UInt8.self), out.count,
+                    compression_encode_buffer(dst.baseAddress!.assumingMemoryBound(to: UInt8.self), outCapacity,
                                               src.baseAddress!.assumingMemoryBound(to: UInt8.self), raw.count,
                                               nil, COMPRESSION_BROTLI)
                 }
