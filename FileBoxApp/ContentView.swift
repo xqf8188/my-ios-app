@@ -606,7 +606,7 @@ ToolbarItem(placement: .topBarTrailing) {
             Button { Task { await unzip(entry, password: nil) } } label: { Label("解压到这里", systemImage: "doc.zipper") }
             Button { passwordTarget = entry } label: { Label("输入密码解压", systemImage: "lock.open") }
         }
-        Button { Task { await zip(entry) } } label: { Label("压缩为 zip", systemImage: "archivebox") }
+        Button { Task { await zip(entry) } } label: { Label("压缩", systemImage: "archivebox") }
         if AssetExtractor.canExtract(entry.url) {
             Button { Task { await extractAssets(entry) } } label: { Label("提取内嵌素材/帧", systemImage: "photo.stack") }
         }
@@ -727,11 +727,12 @@ ToolbarItem(placement: .topBarTrailing) {
     func zip(_ entry: FileEntry) async {
         busy = true
         defer { busy = false }
-        let dest = FileStore.uniqueURL(in: dir, name: entry.name + ".zip")
-        let ok = await Task.detached(priority: .userInitiated) {
-            ZipArchive.create(from: entry.url, to: dest)
+        let targetDir = dir
+        let result = await Task.detached(priority: .userInitiated) {
+            Compressor.compress(source: entry.url, in: targetDir)
         }.value
-        if ok { reload() } else { message = "压缩失败" }
+        reload()
+        message = result.1
     }
 
     func unzip(_ entry: FileEntry, password: String?) async {

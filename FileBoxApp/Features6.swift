@@ -639,10 +639,10 @@ struct ImagePreview: View {
             .frame(width: geo.size.width, height: geo.size.height)
             .scaleEffect(scale)
             .offset(offset)
-            .gesture(
+            .highPriorityGesture(
                 MagnifyGesture()
                     .onChanged { value in
-                        scale = min(max(lastScale * value.magnification, 1), 6)
+                        scale = min(max(lastScale * pow(value.magnification, 1.4), 1), 6)
                     }
                     .onEnded { _ in
                         lastScale = scale
@@ -651,16 +651,18 @@ struct ImagePreview: View {
                             lastOffset = .zero
                         }
                     }
-            )
-            .simultaneousGesture(
-                DragGesture()
-                    .onChanged { value in
-                        guard scale > 1 else { return }
-                        offset = CGSize(
-                            width: lastOffset.width + value.translation.width,
-                            height: lastOffset.height + value.translation.height)
-                    }
-                    .onEnded { _ in lastOffset = offset }
+                    .simultaneously(with:
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                guard scale > 1 else { return }
+                                let maxX = (scale - 1) * geo.size.width / 2
+                                let maxY = (scale - 1) * geo.size.height / 2
+                                offset = CGSize(
+                                    width: min(max(lastOffset.width + value.translation.width, -maxX), maxX),
+                                    height: min(max(lastOffset.height + value.translation.height, -maxY), maxY))
+                            }
+                            .onEnded { _ in lastOffset = offset }
+                    )
             )
             .onTapGesture(count: 2) {
                 withAnimation {

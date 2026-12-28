@@ -18,6 +18,8 @@ struct ShuVideoPlayerView: View {
     @State private var shotMessage = ""
     @State private var videoScale: CGFloat = 1
     @State private var lastVideoScale: CGFloat = 1
+    @State private var videoOffset: CGSize = .zero
+    @State private var lastVideoOffset: CGSize = .zero
 
     var body: some View {
         ZStack {
@@ -30,16 +32,34 @@ struct ShuVideoPlayerView: View {
                            height: rotated ? geo.size.width : geo.size.height)
                     .scaleEffect(videoScale)
                     .rotationEffect(.degrees(Double(model.rotationSteps * 90)))
-                    .position(x: geo.size.width / 2, y: geo.size.height / 2)
+                    .position(x: geo.size.width / 2 + videoOffset.width, y: geo.size.height / 2 + videoOffset.height)
             }
             .ignoresSafeArea()
             .onTapGesture { withAnimation { showControls.toggle() } }
             .simultaneousGesture(
                 MagnifyGesture()
                     .onChanged { value in
-                        videoScale = min(max(lastVideoScale * value.magnification, 0.5), 4)
+                        videoScale = min(max(lastVideoScale * pow(value.magnification, 1.4), 0.5), 4)
                     }
-                    .onEnded { _ in lastVideoScale = videoScale }
+                    .onEnded { _ in
+                        lastVideoScale = videoScale
+                        if videoScale <= 1 {
+                            withAnimation { videoOffset = .zero }
+                            lastVideoOffset = .zero
+                        }
+                    }
+            )
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        guard videoScale > 1 else { return }
+                        let maxX = (videoScale - 1) * UIScreen.main.bounds.width / 2
+                        let maxY = (videoScale - 1) * UIScreen.main.bounds.height / 2
+                        videoOffset = CGSize(
+                            width: min(max(lastVideoOffset.width + value.translation.width, -maxX), maxX),
+                            height: min(max(lastVideoOffset.height + value.translation.height, -maxY), maxY))
+                    }
+                    .onEnded { _ in lastVideoOffset = videoOffset }
             )
             if let text = model.currentSubtitle, !text.isEmpty {
                 VStack {

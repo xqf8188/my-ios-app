@@ -454,8 +454,9 @@ extension ArchiveEngine {
             var localOffset = Int(data.u32(pos + 42))
             guard pos + 46 + nameLen + extraLen <= data.count else { break }
             let nameData = data.subdata(in: (pos + 46)..<(pos + 46 + nameLen))
+            let detect = UserDefaults.standard.object(forKey: "cmpEncodingDetect") as? Bool ?? true
             let name = String(data: nameData, encoding: .utf8)
-                ?? String(data: nameData, encoding: String.Encoding(rawValue: 0x80000631)) // GB18030
+                ?? (detect ? String(data: nameData, encoding: String.Encoding(rawValue: 0x80000631)) : nil) // GB18030
                 ?? ""
             let extra = data.subdata(in: (pos + 46 + nameLen)..<(pos + 46 + nameLen + extraLen))
             pos += 46 + nameLen + extraLen + commentLen

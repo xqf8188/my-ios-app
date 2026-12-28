@@ -752,7 +752,7 @@ struct CategoryListView: View {
                         Button { Task { await extract(url, password: nil) } } label: { Label("解压到这里", systemImage: "doc.zipper") }
                         Button { passwordURL = url } label: { Label("输入密码解压", systemImage: "lock.open") }
                     }
-                    Button { Task { await compress(url) } } label: { Label("压缩为 zip", systemImage: "archivebox") }
+                    Button { Task { await compress(url) } } label: { Label("压缩", systemImage: "archivebox") }
                     if AssetExtractor.canExtract(url) {
                         Button { Task { await extractAssets(url) } } label: { Label("提取内嵌素材/帧", systemImage: "photo.stack") }
                     }
@@ -828,12 +828,12 @@ struct CategoryListView: View {
     func compress(_ url: URL) async {
         busy = true
         defer { busy = false }
-        let dest = FileStore.uniqueURL(in: url.deletingLastPathComponent(), name: url.lastPathComponent + ".zip")
-        let ok = await Task.detached(priority: .userInitiated) {
-            ZipArchive.create(from: url, to: dest)
+        let dir = url.deletingLastPathComponent()
+        let result = await Task.detached(priority: .userInitiated) {
+            Compressor.compress(source: url, in: dir)
         }.value
         files = Categories.files(for: category)
-        message = ok ? "已压缩为 \(dest.lastPathComponent)" : "压缩失败"
+        message = result.1
     }
 
     func extractAssets(_ url: URL) async {
@@ -1141,6 +1141,7 @@ struct MoreView: View {
     @AppStorage("gifQuality") private var gifQuality = "质量高"
     @AppStorage("gifColor") private var gifColor = "全彩"
     @State private var showReset = false
+    @ObservedObject private var compressSettings = CompressSettings.shared
     @State private var cacheText = ""
 
     var body: some View {
@@ -1173,6 +1174,19 @@ struct MoreView: View {
                     pickerRow("GIF 质量", selection: $gifQuality,
                               options: ["质量低", "质量中", "质量高", "质量极高", "质量最佳"])
                     pickerRow("GIF 颜色", selection: $gifColor, options: ["全彩", "彩色", "灰度", "黑白"])
+                }
+                Section {
+                    Toggle("密码保护", isOn: $compressSettings.passwordProtect)
+                    Toggle("分卷压缩", isOn: $compressSettings.splitCompress)
+                    NavigationLink {
+                        CompressSettingsView()
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("压缩设置")
+                            Text(compressSettings.summary)
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
                 }
                 Section {
                     Button(role: .destructive) { showReset = true } label: {
