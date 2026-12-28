@@ -52,7 +52,7 @@ struct CompressSettingsView: View {
                 }
                 caption("设置默认压缩格式")
                 row("压缩格式", value: s.format) {
-                    ForEach(["zip", "tar", "tar.gz", "tar.bz2", "tar.xz", "gz", "bz2", "xz", "zst", "br", "7z"], id: \.self) { f in
+                    ForEach(["zip", "tar", "tar.gz", "tar.bz2", "gz", "bz2", "zst", "br", "7z"], id: \.self) { f in
                         Button(f) { s.format = f }
                     }
                 }
@@ -64,7 +64,7 @@ struct CompressSettingsView: View {
                 }
                 caption("设置默认分卷压缩格式")
                 row("分卷压缩格式", value: s.splitFormat) {
-                    ForEach(["zip", "tar", "tar.gz", "tar.bz2", "tar.xz", "gz", "bz2", "xz", "zst", "br", "7z"], id: \.self) { f in
+                    ForEach(["zip", "tar", "tar.gz", "tar.bz2", "gz", "bz2", "zst", "br", "7z"], id: \.self) { f in
                         Button(f) { s.splitFormat = f }
                     }
                 }
@@ -166,7 +166,7 @@ enum Compressor {
             data = makeZip(files, level: level, password: s.passwordProtect ? s.password : nil)
         case "tar":
             data = makeTar(files)
-        case "tar.gz", "tar.bz2", "tar.xz":
+        case "tar.gz", "tar.bz2":
             let tar = makeTar(files)
             data = wrapCompress(tar, kind: String(format.dropFirst(4)), level: level) ?? tar
         case "7z":
@@ -226,7 +226,7 @@ enum Compressor {
             guard let raw = try? Data(contentsOf: file.url) else { continue }
             let nameData = Data(file.name.utf8)
             let crc = ZipArchive.crc32(raw)
-            let deflated = deflate(raw, level: level)
+            let deflated = deflateRaw(raw, level: level)
             let useDeflate = deflated != nil && deflated!.count < raw.count
             var payload = useDeflate ? deflated! : raw
             let method: UInt16 = useDeflate ? 8 : 0
@@ -263,7 +263,7 @@ enum Compressor {
         return out
     }
 
-    private static func deflate(_ data: Data, level: Int) -> Data? {
+    private static func deflateRaw(_ data: Data, level: Int) -> Data? {
         guard !data.isEmpty else { return nil }
         var stream = z_stream()
         let status = deflateInit2_(&stream, Int32(level), Z_DEFLATED, -15, 8,
@@ -277,7 +277,7 @@ enum Compressor {
                 stream.avail_in = uInt(data.count)
                 stream.next_out = dst.baseAddress!.assumingMemoryBound(to: Bytef.self)
                 stream.avail_out = uInt(out.count)
-                return deflate(&stream, Z_FINISH)
+                return zlib.deflate(&stream, Z_FINISH)
             }
         }
         guard result == Z_STREAM_END else { return nil }
@@ -313,7 +313,7 @@ enum Compressor {
     private static func wrapCompress(_ raw: Data, kind: String, level: Int) -> Data? {
         switch kind {
         case "gz":
-            guard let body = deflate(raw, level: level) else { return nil }
+            guard let body = deflateRaw(raw, level: level) else { return nil }
             var out = Data([0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 255])
             out.append(body)
             out.appendLE(ZipArchive.crc32(raw))
@@ -321,8 +321,6 @@ enum Compressor {
             return out
         case "bz2":
             return try? BZip2.compress(data: raw)
-        case "xz":
-            return try? XZArchive.archive(data: raw)
         case "zst":
             let bound = ZSTD_compressBound(raw.count)
             var out = Data(count: bound)
