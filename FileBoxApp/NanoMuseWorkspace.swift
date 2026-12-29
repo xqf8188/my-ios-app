@@ -15,7 +15,7 @@ struct NanoMuseWorkspaceView: View {
     /// without moving or copying user data. Best-effort: if the App Group
     /// container is unavailable, SharedContainerStore falls back to a
     /// private Library directory and the link is created there.
-    private static func linkShuDocumentsIntoNanoMuseShared() {
+    static func linkShuDocumentsIntoNanoMuseShared() {
         let fm = FileManager.default
         let shared = AIChatViewModel.minisSharedPersistentDir
         try? fm.createDirectory(at: shared, withIntermediateDirectories: true)
@@ -39,6 +39,7 @@ struct NanoMuseWorkspaceView: View {
 /// original through the shared ShuFiles link. Folders go as the path note.
 enum ShuMuseBridge {
     static func sendToMuse(_ url: URL) {
+        NanoMuseWorkspaceView.linkShuDocumentsIntoNanoMuseShared()
         let fm = FileManager.default
         let root = FileStore.documents.path
         let relative = url.path.hasPrefix(root)
@@ -56,7 +57,7 @@ enum ShuMuseBridge {
         }
         items.append(PendingShare.Item(
             kind: .inlineText,
-            value: "这是 Shu 里的文件：ShuFiles/\(relative)。请读取它并和我互动处理。"))
+            value: "这是 Shu 里的文件，路径 minis://shared/ShuFiles/\(relative)（沙盒里 /var/minis/shared/ShuFiles/\(relative)）。请读取它并和我互动处理。"))
         ShareCoordinator.shared.storeBuffer(PendingShare(items: items, timestamp: Date()))
         NotificationCenter.default.post(name: .shuOpenWorkspace, object: nil)
     }

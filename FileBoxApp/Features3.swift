@@ -282,7 +282,7 @@ struct GuideView: View {
             }
         }
         .padding(.horizontal, 14)
-        .padding(.top, -22)
+        .padding(.top, -8)
         .padding(.bottom, 10)
     }
 
