@@ -1,28 +1,84 @@
-name: Build FileBox IPA (unsigned)
+name: Build Shu IPA (unsigned)
 
 "on":
   workflow_dispatch:
   push:
     branches: [main]
     paths:
-      - 'FileBoxApp/**'
-      - 'project.yml'
-      - '.github/workflows/build-filebox.yml'
+      - "FileBoxApp/**"
+      - "scripts/**"
+      - "project.yml"
+      - ".github/workflows/build-filebox.yml"
 
 jobs:
   build:
-    name: Build FileBox unsigned IPA
+    name: Build Shu unsigned IPA
     runs-on: macos-26
+    timeout-minutes: 150
+    env:
+      GO_VERSION: "1.25"
+      NANOMUSE_REVISION: "8fa9264ca3d9bdb1f99b87ffe9cc21eccfd32921"
+      ISH_REVISION: "3f6384c70eefd1a370f121d3492a5f21f7767df9"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Checkout nanoMuse upstream (pinned)
+        uses: actions/checkout@v4
+        with:
+          repository: nano-muse/nanoMuse
+          ref: ${{ env.NANOMUSE_REVISION }}
+          path: .upstream/nanomuse
+
+      - name: Assemble NanoMuseEmbedded from upstream
+        run: >-
+          python3 scripts/assemble-nanomuse.py
+          --upstream .upstream/nanomuse
+          --output NanoMuseEmbedded
+
       - name: Show Xcode version
         run: xcodebuild -version
-      - name: Install XcodeGen
-        run: brew install xcodegen
+
+      - name: Set up Go (rclone)
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: NanoMuseEmbedded/deps/rclone-mobile/go.sum
+
+      - name: Install build tools
+        run: brew install xcodegen ninja meson llvm lld libarchive pkg-config
+
+      - name: Fetch pinned iSH source
+        run: |
+          rm -rf NanoMuseEmbedded/deps/ish
+          git clone https://github.com/OpenMinis/ish-arm64.git NanoMuseEmbedded/deps/ish
+          git -C NanoMuseEmbedded/deps/ish checkout "$ISH_REVISION"
+
+      - name: Native dependency cache
+        id: deps-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            NanoMuseEmbedded/deps/libs
+            NanoMuseEmbedded/deps/include
+            NanoMuseEmbedded/deps/resources
+            NanoMuseEmbedded/deps/frameworks
+            NanoMuseEmbedded/deps/lame-build
+          key: shu-ios-deps-${{ runner.os }}-${{ env.NANOMUSE_REVISION }}-${{ env.ISH_REVISION }}-${{ hashFiles('NanoMuseEmbedded/deps/*.sh', 'NanoMuseEmbedded/deps/ffmpeg-patch/**', 'NanoMuseEmbedded/deps/rclone-mobile/**', 'scripts/assemble-nanomuse.py', 'scripts/nanomuse-adaptations.patch') }}
+
+      - name: Build native dependencies (LAME, FFmpeg, iSH, Alpine rootfs, rclone)
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        run: |
+          ./NanoMuseEmbedded/deps/build_lame.sh
+          ./NanoMuseEmbedded/deps/build_ffmpeg.sh
+          ./NanoMuseEmbedded/deps/build_ish.sh
+          ./NanoMuseEmbedded/deps/prepare_alpine_rootfs.sh
+          ./NanoMuseEmbedded/deps/build_rclone_ios.sh
+
       - name: Generate Xcode project
         run: xcodegen generate
-      - name: Build FileBox (no code signing)
+
+      - name: Build Shu (no code signing)
         run: |
           xcodebuild \
             -project MyApp.xcodeproj \
@@ -34,19 +90,21 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             build
+
       - name: Package unsigned IPA
         run: |
           APP_PATH=$(find build/DerivedData/Build/Products -name 'FileBox.app' -type d | head -n 1)
           echo "App: $APP_PATH"
           test -n "$APP_PATH"
-          rm -rf Payload FileBox-unsigned.ipa
+          rm -rf Payload Shu-unsigned.ipa
           mkdir Payload
           cp -R "$APP_PATH" Payload/
-          zip -r FileBox-unsigned.ipa Payload
-          ls -lh FileBox-unsigned.ipa
+          zip -r Shu-unsigned.ipa Payload
+          ls -lh Shu-unsigned.ipa
+
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FileBox-unsigned-ipa
-          path: FileBox-unsigned.ipa
+          name: Shu-unsigned-ipa
+          path: Shu-unsigned.ipa
           if-no-files-found: error
