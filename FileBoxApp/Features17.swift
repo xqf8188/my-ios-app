@@ -40,6 +40,8 @@ struct CompressSettingsView: View {
     @ObservedObject private var s = CompressSettings.shared
     @State private var editPassword = false
     @State private var passwordText = ""
+    @State private var editSplitSize = false
+    @State private var splitSizeText = ""
 
     var body: some View {
         ScrollView {
@@ -58,8 +60,12 @@ struct CompressSettingsView: View {
                 }
                 caption("设置分卷压缩时每个分卷的大小")
                 row("压缩分卷大小", value: "\(s.splitSizeMB) MB") {
-                    ForEach([1, 5, 10, 50, 100, 500], id: \.self) { v in
+                    ForEach([1, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 150, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 2000, 3000, 4000, 5000], id: \.self) { v in
                         Button("\(v) MB") { s.splitSizeMB = v }
+                    }
+                    Button("手动填写") {
+                        splitSizeText = "\(s.splitSizeMB)"
+                        editSplitSize = true
                     }
                 }
                 caption("设置默认分卷压缩格式")
@@ -97,6 +103,18 @@ struct CompressSettingsView: View {
         .background(Color(.secondarySystemBackground))
         .navigationTitle("压缩设置")
         .navigationBarTitleDisplayMode(.inline)
+        .alert("手动填写分卷大小", isPresented: $editSplitSize) {
+            TextField("MB", text: $splitSizeText)
+                .keyboardType(.numberPad)
+            Button("取消", role: .cancel) {}
+            Button("保存") {
+                if let v = Int(splitSizeText), v > 0 {
+                    s.splitSizeMB = v
+                }
+            }
+        } message: {
+            Text("单位 MB，填正整数。")
+        }
         .alert("压缩密码", isPresented: $editPassword) {
             SecureField("留空为无密码", text: $passwordText)
             Button("取消", role: .cancel) {}
