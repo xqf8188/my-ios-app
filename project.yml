@@ -4,6 +4,7 @@ options:
   deploymentTarget:
     iOS: "18.0"
   developmentLanguage: en
+  knownRegions: [en, zh-Hans, zh-Hant, ja, ko, fr, de, es, ru, Base]
 packages:
   SWCompression:
     url: https://github.com/tsolomko/SWCompression
@@ -83,65 +84,118 @@ targets:
       - NanoMuseEmbedded/iOS/iSH
       - NanoMuseEmbedded/iOS/Vendor
       - NanoMuseEmbedded/iOS/FileProvider/AppGroupChangeWatcher.swift
-    resources:
-      - FileBoxApp/Assets.xcassets
-      - NanoMuseEmbedded/iOS/Assets.xcassets
-      - NanoMuseEmbedded/iOS/NanoMuse/NanoMuseLaunch.xcassets
-      - NanoMuseEmbedded/iOS/NanoMuse/NanoMuseLaunch.storyboard
-      - NanoMuseEmbedded/iOS/Launch Screen.storyboard
-      - NanoMuseEmbedded/iOS/Localizable.xcstrings
-      - NanoMuseEmbedded/iOS/PrivacyInfo.xcprivacy
-      - NanoMuseEmbedded/iOS/de.lproj
-      - NanoMuseEmbedded/iOS/en.lproj
-      - NanoMuseEmbedded/iOS/es.lproj
-      - NanoMuseEmbedded/iOS/fr.lproj
-      - NanoMuseEmbedded/iOS/ja.lproj
-      - NanoMuseEmbedded/iOS/ko.lproj
-      - NanoMuseEmbedded/iOS/ru.lproj
-      - NanoMuseEmbedded/iOS/zh-Hans.lproj
-      - NanoMuseEmbedded/iOS/zh-Hant.lproj
+      - path: FileBoxApp/Assets.xcassets
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/Assets.xcassets
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/NanoMuse/NanoMuseLaunch.xcassets
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/NanoMuse/NanoMuseLaunch.storyboard
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/Launch Screen.storyboard
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/Localizable.xcstrings
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/de.lproj
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/en.lproj
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/es.lproj
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/fr.lproj
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/ja.lproj
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/ko.lproj
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/ru.lproj
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/zh-Hans.lproj
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/zh-Hant.lproj
+        buildPhase: resources
       - path: NanoMuseEmbedded/iOS/default_mount
         type: folder
+        buildPhase: resources
       - path: NanoMuseEmbedded/iOS/Resources/KaTeX
         type: folder
+        buildPhase: resources
       - path: NanoMuseEmbedded/iOS/Resources/AlternateIcons
         type: folder
-      - NanoMuseEmbedded/iOS/Resources/models-dev-api.json
-      - NanoMuseEmbedded/iOS/Resources/jieba.dict.utf8
-      - NanoMuseEmbedded/iOS/Resources/hmm_model.utf8
-      - NanoMuseEmbedded/iOS/Resources/zh_background_wordfreq.txt
-      - NanoMuseEmbedded/iOS/Shared/cl100k_base.tiktoken
-      - NanoMuseEmbedded/shared/bashism/bashism_rules.json
-      - NanoMuseEmbedded/shared/bashism/bashism_test_vectors.json
-      - NanoMuseEmbedded/iOS/Debug/TestData/travel-planning-session.json
-      - NanoMuseEmbedded/iOS/Debug/TestData/test-data-health.json
-      - NanoMuseEmbedded/iOS/NanoMuse/Resources/connectors.json
-      - NanoMuseEmbedded/iOS/NanoMuse/Resources/dragon-error.webp
-      - NanoMuseEmbedded/iOS/NanoMuse/Resources/dragon-happy.mp4
-      - NanoMuseEmbedded/iOS/NanoMuse/Resources/dragon-happy.webp
-      - NanoMuseEmbedded/iOS/NanoMuse/Resources/dragon-idle.mp4
-      - NanoMuseEmbedded/iOS/NanoMuse/Resources/dragon-idle.webp
-      - NanoMuseEmbedded/iOS/NanoMuse/Resources/dragon-waiting.mp4
-      - NanoMuseEmbedded/iOS/NanoMuse/Resources/dragon-waiting.webp
-      - NanoMuseEmbedded/iOS/NanoMuse/Resources/dragon-working.mp4
-      - NanoMuseEmbedded/iOS/NanoMuse/Resources/dragon-working.webp
-      - NanoMuseEmbedded/iOS/NanoMuse/Resources/ideas.en.json
-      - NanoMuseEmbedded/iOS/NanoMuse/Resources/ideas.ja.json
-      - NanoMuseEmbedded/iOS/NanoMuse/Resources/ideas.zh.json
-      - NanoMuseEmbedded/iOS/NanoMuse/Resources/preset-copper-acorn.webp
-      - NanoMuseEmbedded/iOS/NanoMuse/Resources/preset-dusk-moth.webp
-      - NanoMuseEmbedded/iOS/NanoMuse/Resources/preset-moss-courier.webp
-      - NanoMuseEmbedded/iOS/NanoMuse/Resources/preset-tide-tinker.webp
-      - NanoMuseEmbedded/iOS/NanoMuse/Resources/providers.json
-      - NanoMuseEmbedded/iOS/NanoMuse/Resources/public-watches.js
-      - NanoMuseEmbedded/deps/resources/alpine-rootfs.zip
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/Resources/models-dev-api.json
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/Resources/jieba.dict.utf8
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/Resources/hmm_model.utf8
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/Resources/zh_background_wordfreq.txt
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/Shared/cl100k_base.tiktoken
+        buildPhase: resources
+      - path: NanoMuseEmbedded/shared/bashism/bashism_rules.json
+        buildPhase: resources
+      - path: NanoMuseEmbedded/shared/bashism/bashism_test_vectors.json
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/Debug/TestData/travel-planning-session.json
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/Debug/TestData/test-data-health.json
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/NanoMuse/Resources/connectors.json
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/NanoMuse/Resources/dragon-error.webp
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/NanoMuse/Resources/dragon-happy.mp4
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/NanoMuse/Resources/dragon-happy.webp
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/NanoMuse/Resources/dragon-idle.mp4
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/NanoMuse/Resources/dragon-idle.webp
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/NanoMuse/Resources/dragon-waiting.mp4
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/NanoMuse/Resources/dragon-waiting.webp
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/NanoMuse/Resources/dragon-working.mp4
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/NanoMuse/Resources/dragon-working.webp
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/NanoMuse/Resources/ideas.en.json
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/NanoMuse/Resources/ideas.ja.json
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/NanoMuse/Resources/ideas.zh.json
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/NanoMuse/Resources/preset-copper-acorn.webp
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/NanoMuse/Resources/preset-dusk-moth.webp
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/NanoMuse/Resources/preset-moss-courier.webp
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/NanoMuse/Resources/preset-tide-tinker.webp
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/NanoMuse/Resources/providers.json
+        buildPhase: resources
+      - path: NanoMuseEmbedded/iOS/NanoMuse/Resources/public-watches.js
+        buildPhase: resources
+      - path: NanoMuseEmbedded/deps/resources/alpine-rootfs.zip
+        buildPhase: resources
       - path: NanoMuseEmbedded/deps/resources/RootfsPatch.bundle
         type: folder
-      - NanoMuseEmbedded/LICENSE
-      - NanoMuseEmbedded/NOTICE
-      - NanoMuseEmbedded/THIRD_PARTY_NOTICES.md
-      - NanoMuseEmbedded/OPENMINIS-LICENSE
-      - NanoMuseEmbedded/OPENMINIS-THIRD_PARTY_LICENSES.md
+        buildPhase: resources
+      - path: NanoMuseEmbedded/LICENSE
+        buildPhase: resources
+      - path: NanoMuseEmbedded/NOTICE
+        buildPhase: resources
+      - path: NanoMuseEmbedded/THIRD_PARTY_NOTICES.md
+        buildPhase: resources
+      - path: NanoMuseEmbedded/OPENMINIS-LICENSE
+        buildPhase: resources
+      - path: NanoMuseEmbedded/OPENMINIS-THIRD_PARTY_LICENSES.md
+        buildPhase: resources
     dependencies:
       - package: SWCompression
       - package: UnrarKit
@@ -240,8 +294,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.weikanshijie.filebox
-        MARKETING_VERSION: "1.0.7"
-        CURRENT_PROJECT_VERSION: "49"
+        MARKETING_VERSION: "1.0.8"
+        CURRENT_PROJECT_VERSION: "50"
         SWIFT_VERSION: "5.0"
         OTHER_SWIFT_FLAGS: "$(inherited) -Xfrontend -solver-expression-time-threshold=120000"
         SWIFT_OBJC_INTERFACE_HEADER_NAME: Minis-Swift.h
@@ -279,13 +333,13 @@ targets:
       - NanoMuseEmbedded/iOS/ShareExtension/ShareViewModel.swift
       - NanoMuseEmbedded/iOS/Shared/PendingShare.swift
       - NanoMuseEmbedded/iOS/Shared/SharedContainerStore.swift
-    resources:
-      - NanoMuseEmbedded/iOS/ShareExtension/MainInterface.storyboard
+      - path: NanoMuseEmbedded/iOS/ShareExtension/MainInterface.storyboard
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.weikanshijie.filebox.ShareExtension
-        MARKETING_VERSION: "1.0.7"
-        CURRENT_PROJECT_VERSION: "49"
+        MARKETING_VERSION: "1.0.8"
+        CURRENT_PROJECT_VERSION: "50"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_FILE: NanoMuseEmbedded/iOS/ShareExtension/Info.plist
@@ -307,8 +361,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.weikanshijie.filebox.FileProvider
-        MARKETING_VERSION: "1.0.7"
-        CURRENT_PROJECT_VERSION: "49"
+        MARKETING_VERSION: "1.0.8"
+        CURRENT_PROJECT_VERSION: "50"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_FILE: NanoMuseEmbedded/iOS/FileProvider/Info.plist
@@ -326,13 +380,13 @@ targets:
       - NanoMuseEmbedded/iOS/AgentWidget/AgentLiveActivityWidget.swift
       - NanoMuseEmbedded/iOS/Shared/AgentActivityAttributes.swift
       - NanoMuseEmbedded/iOS/Shared/AudioTogglePlaybackIntent.swift
-    resources:
-      - NanoMuseEmbedded/iOS/Localizable.xcstrings
+      - path: NanoMuseEmbedded/iOS/Localizable.xcstrings
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.weikanshijie.filebox.AgentWidget
-        MARKETING_VERSION: "1.0.7"
-        CURRENT_PROJECT_VERSION: "49"
+        MARKETING_VERSION: "1.0.8"
+        CURRENT_PROJECT_VERSION: "50"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_FILE: NanoMuseEmbedded/iOS/AgentWidget/Info.plist
