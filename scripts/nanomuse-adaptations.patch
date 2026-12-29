@@ -1,0 +1,474 @@
+# nanoMuse -> Shu identity/embedding adaptations.
+# Applied by scripts/assemble-nanomuse.py to a pristine checkout of
+# nano-muse/nanoMuse@8fa9264ca3d9bdb1f99b87ffe9cc21eccfd32921,
+# paths relative to the assembled NanoMuseEmbedded/ directory.
+--- a/iOS/Agent/Backup/BackupDelivery.swift
++++ b/iOS/Agent/Backup/BackupDelivery.swift
+@@ -29,7 +29,7 @@
+     ///      declared, the extension resolves and no copy happens.
+     ///   2. It sets up "open the file to import it", which the restore side
+     ///      will want.
+-    static let contentTypeIdentifier = "io.github.nanomuse.app.minisbak"
++    static let contentTypeIdentifier = "com.weikanshijie.filebox.minisbak"
+ 
+     static var contentType: UTType {
+         UTType(contentTypeIdentifier)
+--- a/iOS/Agent/Chat/AIChatViewModel+RequestBudget.swift
++++ b/iOS/Agent/Chat/AIChatViewModel+RequestBudget.swift
+@@ -261,18 +261,16 @@
+     /// FileProvider extension. Keep ONLY user-facing subdirs (shared, skills,
+     /// memory) here — anything else leaks into "On My iPhone → nanoMuse".
+     nonisolated static var minisAppGroupRoot: URL {
+-        FileManager.default.containerURL(
+-            forSecurityApplicationGroupIdentifier: SharedContainerStore.appGroupID
+-        )!.appendingPathComponent("MinisFileProvider", isDirectory: true)
++        SharedContainerStore.containerRoot
++            .appendingPathComponent("MinisFileProvider", isDirectory: true)
+     }
+ 
+     /// App Group subdirectory for private metadata that must NOT be exposed
+     /// to iOS Files (mounted-folders.json, FileProvider extension logs, etc).
+     /// Sibling of `minisAppGroupRoot` inside the same App Group container.
+     nonisolated static var minisConfigRoot: URL {
+-        let url = FileManager.default.containerURL(
+-            forSecurityApplicationGroupIdentifier: SharedContainerStore.appGroupID
+-        )!.appendingPathComponent("MinisConfig", isDirectory: true)
++        let url = SharedContainerStore.containerRoot
++            .appendingPathComponent("MinisConfig", isDirectory: true)
+         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+         return url
+     }
+--- a/iOS/Agent/Sync/CloudSyncEngine.swift
++++ b/iOS/Agent/Sync/CloudSyncEngine.swift
+@@ -225,7 +225,7 @@
+ final class CloudSyncEngine: ObservableObject {
+     static let shared = CloudSyncEngine()
+ 
+-    private lazy var container = CKContainer(identifier: "iCloud.io.github.nanomuse.app")
++    private lazy var container = CKContainer(identifier: "iCloud.com.weikanshijie.filebox")
+     private let devicesZoneName = "devices"
+ 
+     private var syncEngine: CKSyncEngine?
+--- a/iOS/Agent/Sync/ICloudBackupManager.swift
++++ b/iOS/Agent/Sync/ICloudBackupManager.swift
+@@ -82,7 +82,7 @@
+     @Published var availableBackups: [BackupEntry] = []
+ 
+     private let fm = FileManager.default
+-    private let containerID = "iCloud.io.github.nanomuse.app"
++    private let containerID = "iCloud.com.weikanshijie.filebox"
+ 
+     // MARK: - iCloud Container
+ 
+--- a/iOS/Agent/Sync/V2/ICloudSharedZoneTransport.swift
++++ b/iOS/Agent/Sync/V2/ICloudSharedZoneTransport.swift
+@@ -27,7 +27,7 @@
+ 
+     // MARK: - Configuration
+ 
+-    static let containerIdentifier = "iCloud.io.github.nanomuse.app"
++    static let containerIdentifier = "iCloud.com.weikanshijie.filebox"
+ 
+     /// Fixed zone names. Never include device id.
+     static let sharedZoneName  = "minis-shared"
+--- a/iOS/AgentWidget/AgentWidget.entitlements
++++ b/iOS/AgentWidget/AgentWidget.entitlements
+@@ -4,7 +4,7 @@
+ <dict>
+ 	<key>com.apple.security.application-groups</key>
+ 	<array>
+-		<string>group.io.github.nanomuse.app</string>
++		<string>group.com.weikanshijie.filebox</string>
+ 	</array>
+ </dict>
+ </plist>
+--- a/iOS/Debug/DebugJSONRPC.swift
++++ b/iOS/Debug/DebugJSONRPC.swift
+@@ -1234,7 +1234,7 @@
+             query.sortDescriptors = [NSSortDescriptor(key: key, ascending: sortAscending)]
+         }
+         let zoneID = CKRecordZone.ID(zoneName: zoneName)
+-        let container = CKContainer(identifier: "iCloud.io.github.nanomuse.app")
++        let container = CKContainer(identifier: "iCloud.com.weikanshijie.filebox")
+         do {
+             let result = try await container.privateCloudDatabase.records(
+                 matching: query,
+@@ -1288,7 +1288,7 @@
+     /// (minis-shared / minis-devices / minis-secrets) when migration
+     /// counters look suspect.
+     private func handleSyncAllZones() async -> Any {
+-        let container = CKContainer(identifier: "iCloud.io.github.nanomuse.app")
++        let container = CKContainer(identifier: "iCloud.com.weikanshijie.filebox")
+         do {
+             let zones = try await container.privateCloudDatabase.allRecordZones()
+             return [
+@@ -1336,7 +1336,7 @@
+     ///   recordTypes (optional): override the default per-zone type
+     ///     list. Useful for ad-hoc probes.
+     private func handleSyncZoneStats(params: [String: Any]) async -> Any {
+-        let containerId = "iCloud.io.github.nanomuse.app"
++        let containerId = "iCloud.com.weikanshijie.filebox"
+         let container = CKContainer(identifier: containerId)
+         let db = container.privateCloudDatabase
+ 
+@@ -1836,7 +1836,7 @@
+         // where the FileProvider extension writes its diagnostic log.
+         if stripped.hasPrefix("AppGroup/") {
+             let fm = FileManager.default
+-            if let container = fm.containerURL(forSecurityApplicationGroupIdentifier: "group.io.github.nanomuse.app") {
++            if let container = fm.containerURL(forSecurityApplicationGroupIdentifier: "group.com.weikanshijie.filebox") {
+                 let relative = String(stripped.dropFirst("AppGroup/".count))
+                 return relative.isEmpty ? container : container.appendingPathComponent(relative)
+             }
+--- a/iOS/FileProvider/AppGroupChangeWatcher.swift
++++ b/iOS/FileProvider/AppGroupChangeWatcher.swift
+@@ -20,7 +20,7 @@
+ 
+     private let logger = AppLogger(category: "FPWatcher")
+     private let queue = DispatchQueue(label: "io.github.nanomuse.app.fpwatcher", qos: .utility)
+-    private let domainIdentifier = NSFileProviderDomainIdentifier("io.github.nanomuse.app.files")
++    private let domainIdentifier = NSFileProviderDomainIdentifier("com.weikanshijie.filebox.files")
+ 
+     /// Hard cap on simultaneous watched directories. Each watch holds an `O_EVTONLY`
+     /// fd; iOS apps typically have a per-process limit around 256. We cap well below
+--- a/iOS/FileProvider/FPSyncTraceLog.swift
++++ b/iOS/FileProvider/FPSyncTraceLog.swift
+@@ -22,7 +22,7 @@
+ 
+     private static var fileURL: URL? {
+         guard let container = FileManager.default.containerURL(
+-            forSecurityApplicationGroupIdentifier: "group.io.github.nanomuse.app"
++            forSecurityApplicationGroupIdentifier: "group.com.weikanshijie.filebox"
+         ) else { return nil }
+         let dir = container.appendingPathComponent("MinisConfig", isDirectory: true)
+         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+--- a/iOS/FileProvider/FileProvider.entitlements
++++ b/iOS/FileProvider/FileProvider.entitlements
+@@ -4,7 +4,7 @@
+ <dict>
+ 	<key>com.apple.security.application-groups</key>
+ 	<array>
+-		<string>group.io.github.nanomuse.app</string>
++		<string>group.com.weikanshijie.filebox</string>
+ 	</array>
+ </dict>
+ </plist>
+--- a/iOS/FileProvider/FileProviderExtension.swift
++++ b/iOS/FileProvider/FileProviderExtension.swift
+@@ -14,7 +14,7 @@
+     /// Root directory for all FileProvider-visible files in the App Group container.
+     static var providerRoot: URL {
+         let container = FileManager.default.containerURL(
+-            forSecurityApplicationGroupIdentifier: "group.io.github.nanomuse.app"
++            forSecurityApplicationGroupIdentifier: "group.com.weikanshijie.filebox"
+         )!
+         let url = container.appendingPathComponent("MinisFileProvider", isDirectory: true)
+         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+@@ -89,7 +89,7 @@
+         }
+ 
+         // Location 2: under MinisConfig (private but still pure cruft).
+-        if let container = fm.containerURL(forSecurityApplicationGroupIdentifier: "group.io.github.nanomuse.app") {
++        if let container = fm.containerURL(forSecurityApplicationGroupIdentifier: "group.com.weikanshijie.filebox") {
+             let inConfig = container.appendingPathComponent("MinisConfig/logs", isDirectory: true)
+             if fm.fileExists(atPath: inConfig.path, isDirectory: &isDir), isDir.boolValue {
+                 try? fm.removeItem(at: inConfig)
+@@ -108,7 +108,7 @@
+         guard fm.fileExists(atPath: legacy.path) else { return }
+         // Only delete if the canonical copy already exists under MinisConfig —
+         // otherwise we'd lose the data.
+-        guard let container = fm.containerURL(forSecurityApplicationGroupIdentifier: "group.io.github.nanomuse.app") else { return }
++        guard let container = fm.containerURL(forSecurityApplicationGroupIdentifier: "group.com.weikanshijie.filebox") else { return }
+         let canonical = container.appendingPathComponent("MinisConfig/mounted-folders.json")
+         if fm.fileExists(atPath: canonical.path) {
+             try? fm.removeItem(at: legacy)
+--- a/iOS/FileProvider/Info.plist
++++ b/iOS/FileProvider/Info.plist
+@@ -5,7 +5,7 @@
+ 	<key>NSExtension</key>
+ 	<dict>
+ 		<key>NSExtensionFileProviderDocumentGroup</key>
+-		<string>group.io.github.nanomuse.app</string>
++		<string>group.com.weikanshijie.filebox</string>
+ 		<key>NSExtensionFileProviderSupportsEnumeration</key>
+ 		<true/>
+ 		<key>NSExtensionFileProviderSupportsTrash</key>
+--- a/iOS/Info.plist
++++ b/iOS/Info.plist
+@@ -4,8 +4,8 @@
+ <dict>
+ 	<key>BGTaskSchedulerPermittedIdentifiers</key>
+ 	<array>
+-		<string>io.github.nanomuse.app.liveactivity-refresh</string>
+-		<string>io.github.nanomuse.app.scheduler</string> <!-- nanoMuse: the routines' background refresh (NanoMuseScheduler) -->
++		<string>com.weikanshijie.filebox.liveactivity-refresh</string>
++		<string>com.weikanshijie.filebox.scheduler</string> <!-- nanoMuse: the routines' background refresh (NanoMuseScheduler) -->
+ 	</array>
+ 	<key>CFBundleDocumentTypes</key>
+ 	<array>
+@@ -30,7 +30,7 @@
+ 			<string>Owner</string>
+ 			<key>LSItemContentTypes</key>
+ 			<array>
+-				<string>io.github.nanomuse.app.minisbak</string>
++				<string>com.weikanshijie.filebox.minisbak</string>
+ 			</array>
+ 		</dict>
+ 	</array>
+@@ -248,7 +248,7 @@
+ 			<key>UTTypeDescription</key>
+ 			<string>nanoMuse Backup</string>
+ 			<key>UTTypeIdentifier</key>
+-			<string>io.github.nanomuse.app.minisbak</string>
++			<string>com.weikanshijie.filebox.minisbak</string>
+ 			<key>UTTypeTagSpecification</key>
+ 			<dict>
+ 				<key>public.filename-extension</key>
+--- a/iOS/Minis.entitlements
++++ b/iOS/Minis.entitlements
+@@ -12,7 +12,7 @@
+ 	<true/>
+ 	<key>com.apple.developer.icloud-container-identifiers</key>
+ 	<array>
+-		<string>iCloud.io.github.nanomuse.app</string>
++		<string>iCloud.com.weikanshijie.filebox</string>
+ 	</array>
+ 	<key>com.apple.developer.icloud-services</key>
+ 	<array>
+@@ -25,13 +25,13 @@
+ 	</array>
+ 	<key>com.apple.developer.ubiquity-container-identifiers</key>
+ 	<array>
+-		<string>iCloud.io.github.nanomuse.app</string>
++		<string>iCloud.com.weikanshijie.filebox</string>
+ 	</array>
+ 	<key>com.apple.developer.weatherkit</key>
+ 	<true/>
+ 	<key>com.apple.security.application-groups</key>
+ 	<array>
+-		<string>group.io.github.nanomuse.app</string>
++		<string>group.com.weikanshijie.filebox</string>
+ 	</array>
+ </dict>
+ </plist>
+--- a/iOS/MinisApp.swift
++++ b/iOS/MinisApp.swift
+@@ -72,8 +72,8 @@
+     static let dismissAllImmersivePresentations = Notification.Name("dismissAllImmersivePresentations")
+ }
+ 
+-@main
+-struct MinisApp: App {
++// Shu merge: nanoMuse root embedded in Shu workspace. Shu owns @main/AppDelegate.
++struct MinisApp: View {
+     /// [T-voice-input-mode-preference-ios] Process launch instant, pinned in
+     /// the App initializer (Swift statics are lazy — referencing it from
+     /// init() makes it accurate). Used to tell a cold-launch LANDING chat
+@@ -83,7 +83,6 @@
+     // Minimal UIApplicationDelegate adapter — needed only to receive
+     // `UIApplicationShortcutItem` events (Home Screen Quick Actions).
+     // SwiftUI's pure App lifecycle has no equivalent surface.
+-    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+     @AppStorage("appearanceMode") private var appearanceMode: Int = 0
+     @AppStorage("appLanguage") private var appLanguage: String = ""
+     @StateObject private var shareCoordinator = ShareCoordinator.shared
+@@ -108,7 +107,13 @@
+     /// Tracks when the app entered background for duration logging.
+     @State private var backgroundEntryDate: Date?
+ 
++    private static var didBootstrap = false
++
+     init() {
++        // Shu merge: SwiftUI may recreate this embedded root many times;
++        // nanoMuse launch side effects must run once per process.
++        guard !Self.didBootstrap else { return }
++        Self.didBootstrap = true
+         // [T-ios-mac-uncaught-nsexception] FIRST statement in the process's own
+         // code — before any subsystem gets a chance to throw.
+         //
+@@ -191,8 +196,7 @@
+         Task { @MainActor in KeepScreenAwakeController.shared.start() }
+     }
+ 
+-    var body: some Scene {
+-        WindowGroup {
++    var body: some View {
+             ZStack {
+                 NanoMuseRoot() // nanoMuse: the first run, then the Muse shell on iPhone and iPad; upstream ContentView when the shell is off and from the drawer
+                     .overlay(alignment: .top) {
+@@ -434,15 +438,6 @@
+                         }
+                     }
+                 }
+-        }
+-        .commands {
+-            CommandGroup(replacing: .newItem) {
+-                Button("New Chat") {
+-                    NotificationCenter.default.post(name: .newChatRequested, object: "menu") // nanoMuse: use the destination picker for Command-N too
+-                }
+-                .keyboardShortcut("n", modifiers: .command)
+-            }
+-        }
+         .onChange(of: scenePhase) { newPhase in
+             handleScenePhaseChange(newPhase)
+         }
+@@ -668,7 +663,7 @@
+     // MARK: - FileProvider
+ 
+     private static let fileProviderDomain = NSFileProviderDomain(
+-        identifier: NSFileProviderDomainIdentifier("io.github.nanomuse.app.files"),
++        identifier: NSFileProviderDomainIdentifier("com.weikanshijie.filebox.files"),
+         displayName: "nanoMuse"
+     )
+ 
+@@ -709,7 +704,7 @@
+         guard previous != current else { return }
+         UserDefaults.standard.set(current, forKey: key)
+ 
+-        guard let container = fm.containerURL(forSecurityApplicationGroupIdentifier: "group.io.github.nanomuse.app") else { return }
++        guard let container = fm.containerURL(forSecurityApplicationGroupIdentifier: "group.com.weikanshijie.filebox") else { return }
+         let dir = container.appendingPathComponent("MinisConfig", isDirectory: true)
+         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+         let url = dir.appendingPathComponent("fp-sync-trace.log")
+@@ -1057,7 +1052,7 @@
+     private static func migrateSharedDirToAppGroup() {
+         let fm = FileManager.default
+         let library = fm.urls(for: .libraryDirectory, in: .userDomainMask).first!
+-        let container = fm.containerURL(forSecurityApplicationGroupIdentifier: "group.io.github.nanomuse.app")!
++        let container = SharedContainerStore.containerRoot
+ 
+         let migrations: [(source: URL, dest: URL, label: String)] = [
+             // Legacy Library/MinisChat/shared → new shared
+@@ -1098,7 +1093,7 @@
+     /// targets logged during MOUNT setup.
+     private static func logFPSyncTracePaths() {
+         let fm = FileManager.default
+-        let groupID = "group.io.github.nanomuse.app"
++        let groupID = "group.com.weikanshijie.filebox"
+         let containerURL = fm.containerURL(forSecurityApplicationGroupIdentifier: groupID)
+         let containerPath = containerURL?.path ?? "<nil>"
+         let resolvedContainer = containerURL?.resolvingSymlinksInPath().path ?? "<nil>"
+--- a/iOS/NanoMuse/NanoMuseScheduler.swift
++++ b/iOS/NanoMuse/NanoMuseScheduler.swift
+@@ -122,7 +122,7 @@
+     static let shared = NanoMuseScheduler()
+ 
+     /// Also listed under BGTaskSchedulerPermittedIdentifiers in Info.plist.
+-    nonisolated static let backgroundTaskId = "io.github.nanomuse.app.scheduler"
++    nonisolated static let backgroundTaskId = "com.weikanshijie.filebox.scheduler"
+     static let notificationCategory = "NANOMUSE_ROUTINE"
+     private static let maxRunsKept = 10
+ 
+--- a/iOS/ShareExtension/ShareExtension.entitlements
++++ b/iOS/ShareExtension/ShareExtension.entitlements
+@@ -4,7 +4,7 @@
+ <dict>
+ 	<key>com.apple.security.application-groups</key>
+ 	<array>
+-		<string>group.io.github.nanomuse.app</string>
++		<string>group.com.weikanshijie.filebox</string>
+ 	</array>
+ </dict>
+ </plist>
+--- a/iOS/Shared/SharedContainerStore.swift
++++ b/iOS/Shared/SharedContainerStore.swift
+@@ -3,7 +3,7 @@
+ /// Reads and writes PendingShare data to the App Group shared container.
+ /// Compiled into both the main app target and the Share Extension target.
+ enum SharedContainerStore {
+-    static let appGroupID = "group.io.github.nanomuse.app"
++    static let appGroupID = "group.com.weikanshijie.filebox"
+ 
+     private static let pendingShareKey = "pendingShare"
+ 
+@@ -11,19 +11,31 @@
+         UserDefaults(suiteName: appGroupID)
+     }
+ 
++    /// Shu merge: App Group container when signing grants it, otherwise a
++    /// private Library fallback so the main app does not crash. Extensions
++    /// cannot see the fallback; that limitation is called out in the audit.
++    static var containerRoot: URL {
++        if let url = FileManager.default.containerURL(
++            forSecurityApplicationGroupIdentifier: appGroupID) {
++            return url
++        }
++        let library = FileManager.default.urls(
++            for: .libraryDirectory, in: .userDomainMask).first
++            ?? FileManager.default.temporaryDirectory
++        let url = library.appendingPathComponent("NanoMuseShared", isDirectory: true)
++        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
++        return url
++    }
++
+     /// Directory in the shared container for transferring attachment files.
+     static var sharedFileDirectory: URL? {
+-        FileManager.default
+-            .containerURL(forSecurityApplicationGroupIdentifier: appGroupID)?
+-            .appendingPathComponent("ShareExtension", isDirectory: true)
++        containerRoot.appendingPathComponent("ShareExtension", isDirectory: true)
+     }
+ 
+     /// File-backed mirror of the pending share record inside the App Group container.
+     /// Avoids cross-process cfprefsd lag immediately after the Share Extension exits.
+     private static var pendingShareFileURL: URL? {
+-        FileManager.default
+-            .containerURL(forSecurityApplicationGroupIdentifier: appGroupID)?
+-            .appendingPathComponent("pending-share.json")
++        containerRoot.appendingPathComponent("pending-share.json")
+     }
+ 
+     // MARK: - Write (called by Share Extension)
+--- a/iOS/Views/Rootfs/FileBrowserView.swift
++++ b/iOS/Views/Rootfs/FileBrowserView.swift
+@@ -1114,7 +1114,7 @@
+         }
+         guard let targetID = parentID else { return }
+ 
+-        let domainIdentifier = NSFileProviderDomainIdentifier("io.github.nanomuse.app.files")
++        let domainIdentifier = NSFileProviderDomainIdentifier("com.weikanshijie.filebox.files")
+         NSFileProviderManager.getDomainsWithCompletionHandler { domains, _ in
+             guard let domain = domains.first(where: { $0.identifier == domainIdentifier }) else {
+                 return
+--- a/iOS/Views/Settings/MountDetailView.swift
++++ b/iOS/Views/Settings/MountDetailView.swift
+@@ -340,7 +340,7 @@
+     }
+ 
+     private func signalFileProviderRoot() {
+-        let domainIdentifier = NSFileProviderDomainIdentifier("io.github.nanomuse.app.files")
++        let domainIdentifier = NSFileProviderDomainIdentifier("com.weikanshijie.filebox.files")
+         NSFileProviderManager.getDomainsWithCompletionHandler { domains, _ in
+             guard let domain = domains.first(where: { $0.identifier == domainIdentifier }) else {
+                 return
+--- a/iOS/Views/Settings/SharedFolderVisibility.swift
++++ b/iOS/Views/Settings/SharedFolderVisibility.swift
+@@ -6,7 +6,7 @@
+ //  (shared / skills / memory) should appear in the iOS Files app.
+ //  Both the main app process and the FileProvider extension read this.
+ //
+-//  Backing store: App Group UserDefaults (`group.io.github.nanomuse.app`) so
++//  Backing store: App Group UserDefaults (`group.com.weikanshijie.filebox`) so
+ //  the FileProvider extension sees the same state as the main app.
+ //
+ //  Semantics:
+@@ -23,7 +23,7 @@
+     /// Must match FileProviderExtension.topLevelSubdirs.
+     static let allFolderNames: [String] = ["shared", "skills", "memory"]
+ 
+-    private static let appGroupID = "group.io.github.nanomuse.app"
++    private static let appGroupID = "group.com.weikanshijie.filebox"
+     private static let userDefaultsKeyPrefix = "fileProviderVisible."
+ 
+     private static var store: UserDefaults {
+--- a/iOS/Views/Settings/SharedFoldersSettingsView.swift
++++ b/iOS/Views/Settings/SharedFoldersSettingsView.swift
+@@ -224,7 +224,7 @@
+     }
+ 
+     private static func signalFileProviderRoot() {
+-        let domainIdentifier = NSFileProviderDomainIdentifier("io.github.nanomuse.app.files")
++        let domainIdentifier = NSFileProviderDomainIdentifier("com.weikanshijie.filebox.files")
+         NSFileProviderManager.getDomainsWithCompletionHandler { domains, _ in
+             guard let domain = domains.first(where: { $0.identifier == domainIdentifier }) else {
+                 return

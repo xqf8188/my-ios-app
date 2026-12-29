@@ -74,7 +74,7 @@ enum ArchiveExtractor {
     }
 }
 
-struct FileInfoView: View {
+struct ShuFileInfoView: View {
     let url: URL
     @State private var md5 = "计算中…"
     @State private var sha256 = "计算中…"

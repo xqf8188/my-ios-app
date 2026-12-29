@@ -74,8 +74,34 @@ struct FileEntry: Identifiable, Hashable {
 }
 
 enum FileStore {
+    /// Shu file library root. Isolated under Documents/ShuFiles so Shu
+    /// enumeration/reset/Wi-Fi serving never touches nanoMuse's
+    /// Documents/alpine-rootfs. Legacy Shu files that lived in Documents
+    /// root are migrated once on first launch of the merged build.
     static var documents: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let root = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let dir = root.appendingPathComponent("ShuFiles", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    static func migrateLegacyDocumentsIfNeeded() {
+        let fm = FileManager.default
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: "shuFilesMigratedV1") else { return }
+        let root = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let dest = documents
+        let items = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+        for item in items where item.lastPathComponent != "ShuFiles"
+            && item.lastPathComponent != "alpine-rootfs" {
+            let target = dest.appendingPathComponent(item.lastPathComponent)
+            if fm.fileExists(atPath: target.path) {
+                try? fm.moveItem(at: item, to: uniqueURL(in: dest, name: item.lastPathComponent))
+            } else {
+                try? fm.moveItem(at: item, to: target)
+            }
+        }
+        defaults.set(true, forKey: "shuFilesMigratedV1")
     }
     static func list(_ dir: URL) -> [FileEntry] {
         _ = dir.startAccessingSecurityScopedResource()
@@ -99,7 +125,7 @@ enum FileStore {
     }
 }
 
-struct ContentView: View {
+struct ShuContentView: View {
     var body: some View {
         TabView {
             GuideView()
@@ -360,10 +386,10 @@ struct FolderView: View {
             PreviewSheet(url: url)
         }
         .sheet(item: $shareURL) { url in
-            ShareSheet(url: url)
+            ShuShareSheet(url: url)
         }
         .sheet(item: $infoURL) { url in
-            FileInfoView(url: url)
+            ShuFileInfoView(url: url)
         }
         .sheet(isPresented: $showScanner) {
             QRScannerView { code in
@@ -842,9 +868,8 @@ ToolbarItem(placement: .topBarTrailing) {
     }
 }
 
-extension URL: @retroactive Identifiable {
-    public var id: String { path }
-}
+// URL: Identifiable is provided by nanoMuse (id = absoluteString);
+ // Shu must not redeclare it in the merged module.
 
 struct PreviewSheet: View {
     let url: URL
@@ -976,7 +1001,7 @@ struct PreviewView: UIViewControllerRepresentable {
     }
 }
 
-struct ShareSheet: UIViewControllerRepresentable {
+struct ShuShareSheet: UIViewControllerRepresentable {
     let url: URL
     func makeUIViewController(context: Context) -> UIActivityViewController {
         UIActivityViewController(activityItems: [url], applicationActivities: nil)
@@ -1358,7 +1383,7 @@ struct TransferView: View {
     }
 }
 
-struct AboutView: View {
+struct ShuAboutView: View {
     var body: some View {
         NavigationStack {
             List {

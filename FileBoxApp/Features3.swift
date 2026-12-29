@@ -86,7 +86,7 @@ struct GuideView: View {
     @State private var showScanner = false
     @State private var sortByName = (UserDefaults.standard.object(forKey: "sortByName") as? Bool) ?? true
     @State private var showReorder = false
-    @AppStorage("appearanceMode") private var appearanceMode = "system"
+    @AppStorage("shuAppearanceMode") private var appearanceMode = "system"
     @State private var categoryOrder: [String] =
         UserDefaults.standard.stringArray(forKey: "categoryOrder") ?? []
 
@@ -380,15 +380,7 @@ struct GuideView: View {
     }
 
     var workspaceList: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "square.grid.2x2")
-                .font(.system(size: 44))
-                .foregroundStyle(.secondary)
-            Text("功能待定")
-                .font(.headline)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        NanoMuseWorkspaceView()
     }
 
     var searchResults: some View {
@@ -739,7 +731,7 @@ struct CategoryListView: View {
         .liquidGlassBackground()
         .navigationTitle(category.name)
         .sheet(item: $previewURL) { url in PreviewSheet(url: url) }
-        .sheet(item: $shareURL) { url in ShareSheet(url: url) }
+        .sheet(item: $shareURL) { url in ShuShareSheet(url: url) }
         .alert("输入解压密码", isPresented: Binding(
             get: { passwordURL != nil },
             set: { if !$0 { passwordURL = nil } })) {
@@ -834,7 +826,7 @@ struct CategoryListView: View {
         .liquidGlassBackground()
         .navigationTitle(category.name)
         .sheet(item: $previewURL) { url in PreviewSheet(url: url) }
-        .sheet(item: $shareURL) { url in ShareSheet(url: url) }
+        .sheet(item: $shareURL) { url in ShuShareSheet(url: url) }
         .alert("输入解压密码", isPresented: Binding(
             get: { passwordURL != nil },
             set: { if !$0 { passwordURL = nil } })) {
@@ -1317,20 +1309,11 @@ struct MoreView: View {
     }
 
     func cacheSizeText() -> String {
-        let tmp = FileManager.default.temporaryDirectory
-        var total: Int64 = 0
-        if let enumerator = FileManager.default.enumerator(at: tmp, includingPropertiesForKeys: [.fileSizeKey]) {
-            for case let file as URL in enumerator {
-                total += Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-            }
-        }
-        return formatBytes(total)
+        formatBytes(CacheManager.items.reduce(Int64(0)) { $0 + $1.size })
     }
 
     func clearCache() {
-        let tmp = FileManager.default.temporaryDirectory
-        let items = (try? FileManager.default.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil)) ?? []
-        for item in items { try? FileManager.default.removeItem(at: item) }
+        _ = CacheManager.clearAll()
         cacheText = cacheSizeText()
     }
 
@@ -1351,15 +1334,17 @@ enum CacheManager {
         var size: Int64 { CacheManager.size(of: url) }
         var sizeText: String { formatBytes(size) }
     }
+    /// Only Shu-owned temp entries. nanoMuse keeps backup staging,
+    /// browser snapshots and model caches in tmp/Caches; clearing those
+    /// from Shu would corrupt in-flight nanoMuse work.
+    static let shuTempPrefixes = ["preview-", "chm-preview-", "shu-"]
     static var items: [Item] {
         let fm = FileManager.default
-        var result: [Item] = [
-            Item(name: "临时文件", url: fm.temporaryDirectory),
-        ]
-        if let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask).first {
-            result.append(Item(name: "系统缓存", url: caches))
-        }
-        return result
+        let tmp = fm.temporaryDirectory
+        let contents = (try? fm.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil)) ?? []
+        return contents
+            .filter { url in shuTempPrefixes.contains { url.lastPathComponent.hasPrefix($0) } }
+            .map { Item(name: $0.lastPathComponent, url: $0) }
     }
     static func size(of url: URL) -> Int64 {
         var total: Int64 = 0
@@ -1382,10 +1367,8 @@ enum CacheManager {
         let before = items.reduce(Int64(0)) { $0 + $1.size }
         let fm = FileManager.default
         for item in items {
-            let contents = (try? fm.contentsOfDirectory(at: item.url, includingPropertiesForKeys: nil)) ?? []
-            for file in contents { try? fm.removeItem(at: file) }
+            try? fm.removeItem(at: item.url)
         }
-        URLCache.shared.removeAllCachedResponses()
         let after = items.reduce(Int64(0)) { $0 + $1.size }
         let freed = max(0, before - after)
         return "已清理，释放 \(formatBytes(freed))，剩余缓存 \(formatBytes(after))"
@@ -1424,7 +1407,7 @@ struct CacheView: View {
                 }
                 .disabled(clearing)
             } footer: {
-                Text("只清理临时文件和系统缓存，不会删除你导入的文件和下载内容。")
+                Text("只清理 Shu 自己的预览临时文件，不会删除你导入的文件、下载内容和 nanoMuse 的数据。")
             }
         }
         .listStyle(.plain)
@@ -1437,7 +1420,7 @@ struct CacheView: View {
             Button("取消", role: .cancel) {}
             Button("清理", role: .destructive) { clear() }
         } message: {
-            Text("清理临时文件和系统缓存共 \(CacheManager.totalText())？不会删除导入的文件。")
+            Text("清理 Shu 预览临时文件共 \(CacheManager.totalText())？不会删除导入的文件和 nanoMuse 的数据。")
         }
         .alert("清理完成", isPresented: Binding(
             get: { result != nil },

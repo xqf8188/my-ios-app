@@ -383,10 +383,10 @@ struct ICloudView: View {
         }
         .task {
             let url = await Task.detached(priority: .userInitiated) {
-                FileManager.default.url(forUbiquityContainerIdentifier: nil)
+                FileManager.default.url(forUbiquityContainerIdentifier: "iCloud.com.weikanshijie.filebox")
             }.value
             if let url {
-                let docs = url.appendingPathComponent("Documents", isDirectory: true)
+                let docs = url.appendingPathComponent("Documents/ShuFiles", isDirectory: true)
                 try? FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
                 containerURL = docs
             }

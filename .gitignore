@@ -1,0 +1,8 @@
+# nanoMuse embedded source is assembled in CI from the pinned upstream
+# checkout by scripts/assemble-nanomuse.py; do not vendor it here.
+NanoMuseEmbedded/
+.upstream/
+
+build/
+Payload/
+*.ipa

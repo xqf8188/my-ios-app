@@ -58,7 +58,7 @@ struct ArchivePreviewView: View {
             PreviewSheet(url: target)
         }
         .sheet(item: $shareURL) { target in
-            ShareSheet(url: target)
+            ShuShareSheet(url: target)
         }
         .alert("输入解压密码", isPresented: $showPassword) {
             SecureField("密码（支持中文）", text: $password)
