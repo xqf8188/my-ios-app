@@ -29,6 +29,7 @@ func formatBytes(_ bytes: Int64) -> String {
 
 extension Notification.Name {
     static let shuFilesChanged = Notification.Name("shuFilesChanged")
+    static let shuOpenWorkspace = Notification.Name("shuOpenWorkspace")
 }
 
 func notifyFilesChanged() {
@@ -126,9 +127,11 @@ enum FileStore {
 }
 
 struct ShuContentView: View {
+    @AppStorage("shuWorkspaceActive") private var workspaceActive = false
     var body: some View {
         TabView {
             GuideView()
+                .toolbar(workspaceActive ? .hidden : .visible, for: .tabBar)
                 .tabItem { Label("文件", systemImage: "folder.fill") }
             TransferView()
                 .tabItem { Label("共享", systemImage: "wifi") }
@@ -662,6 +665,9 @@ ToolbarItem(placement: .topBarTrailing) {
 
     @ViewBuilder
     func menu(_ entry: FileEntry) -> some View {
+        Button {
+            ShuMuseBridge.sendToMuse(entry.url)
+        } label: { Label("跟 Muse 互动", systemImage: "bubble.left.and.bubble.right") }
         Button {
             selecting = true
             selectedPaths.insert(entry.url.path)

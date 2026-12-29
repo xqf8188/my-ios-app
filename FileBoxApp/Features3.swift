@@ -108,22 +108,41 @@ struct GuideView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                header
+        VStack(spacing: 0) {
+            header
+            if segment != 2 {
                 searchBar
-                if !searchText.isEmpty {
-                    searchResults
-                } else if segment == 0 {
-                    categoryList
-                } else if segment == 1 {
-                    externalList
-                } else {
-                    workspaceList
+            }
+            if segment == 2 {
+                // Workspace (nanoMuse) owns its own NavigationStack; nesting it
+                // inside Shu's stack crashes when a side chat is pushed.
+                workspaceList
+            } else {
+                NavigationStack {
+                    Group {
+                        if !searchText.isEmpty {
+                            searchResults
+                        } else if segment == 0 {
+                            categoryList
+                        } else {
+                            externalList
+                        }
+                    }
+                    .navigationBarHidden(true)
                 }
             }
-            .background { ShuGuideBackground() }
-            .navigationBarHidden(true)
+        }
+        .background { ShuGuideBackground() }
+        .onChange(of: segment) { _, newValue in
+            if newValue == 2 { searchText = "" }
+            UserDefaults.standard.set(newValue == 2, forKey: "shuWorkspaceActive")
+        }
+        .onAppear {
+            UserDefaults.standard.set(segment == 2, forKey: "shuWorkspaceActive")
+        }
+        .onDisappear {
+            UserDefaults.standard.set(false, forKey: "shuWorkspaceActive")
+        }
             .fileImporter(isPresented: $showImporter,
                           allowedContentTypes: [.item],
                           allowsMultipleSelection: true) { result in
@@ -173,10 +192,12 @@ struct GuideView: View {
             .onReceive(NotificationCenter.default.publisher(for: .shuFilesChanged)) { _ in
                 refreshCounts()
             }
+            .onReceive(NotificationCenter.default.publisher(for: .shuOpenWorkspace)) { _ in
+                segment = 2
+            }
             .sheet(isPresented: $showReorder) {
                 CategoryReorderView(order: $categoryOrder)
             }
-        }
     }
 
     // 顶栏照原版：指南 | Shu 文件/外部数据/工作区 分段 | + 编辑
@@ -216,6 +237,17 @@ struct GuideView: View {
             }
             .pickerStyle(.segmented)
             .glassCard(cornerRadius: 10)
+            Button {
+                DocPicker.present(types: [.item], multiple: true) { urls in if !urls.isEmpty { importFiles(.success(urls)) } }
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 36, height: 36)
+                    .background(.ultraThinMaterial, in: Circle())
+                    .overlay(Circle().stroke(Color.primary.opacity(0.15), lineWidth: 0.7))
+            }
+            .accessibilityLabel("导入文件")
             Menu {
                 Button { DocPicker.present(types: [.item], multiple: true) { urls in if !urls.isEmpty { importFiles(.success(urls)) } } } label: {
                     Label("导入文件", systemImage: "square.and.arrow.down")
@@ -250,7 +282,7 @@ struct GuideView: View {
             }
         }
         .padding(.horizontal, 14)
-        .padding(.top, 8)
+        .padding(.top, -22)
         .padding(.bottom, 10)
     }
 

@@ -31,3 +31,33 @@ struct NanoMuseWorkspaceView: View {
         try? fm.createSymbolicLink(at: link, withDestinationURL: documents)
     }
 }
+
+/// Send any Shu file/folder into the nanoMuse (Muse) workspace chat.
+/// Files are copied into the shared transfer directory and buffered as a
+/// PendingShare attachment (same pipeline as the Share Extension), plus a
+/// text note with the ShuFiles path so the agent can also reach the
+/// original through the shared ShuFiles link. Folders go as the path note.
+enum ShuMuseBridge {
+    static func sendToMuse(_ url: URL) {
+        let fm = FileManager.default
+        let root = FileStore.documents.path
+        let relative = url.path.hasPrefix(root)
+            ? String(url.path.dropFirst(root.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            : url.lastPathComponent
+        let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+        var items: [PendingShare.Item] = []
+        if !isDir, let dir = SharedContainerStore.sharedFileDirectory {
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            let name = "\(UUID().uuidString)-\(url.lastPathComponent)"
+            let dest = dir.appendingPathComponent(name)
+            if (try? fm.copyItem(at: url, to: dest)) != nil {
+                items.append(PendingShare.Item(kind: .attachment, value: name))
+            }
+        }
+        items.append(PendingShare.Item(
+            kind: .inlineText,
+            value: "这是 Shu 里的文件：ShuFiles/\(relative)。请读取它并和我互动处理。"))
+        ShareCoordinator.shared.storeBuffer(PendingShare(items: items, timestamp: Date()))
+        NotificationCenter.default.post(name: .shuOpenWorkspace, object: nil)
+    }
+}
