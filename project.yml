@@ -60,6 +60,7 @@ targets:
         excludes:
           - Info.plist
           - FileBox.entitlements
+          - ContentView.swift
       - NanoMuseEmbedded/Generated
       - NanoMuseEmbedded/iOS/MinisApp.swift
       - NanoMuseEmbedded/iOS/AppDelegate.swift
