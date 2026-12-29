@@ -884,3 +884,34 @@
          lhs.messagesEmpty == rhs.messagesEmpty
              && lhs.hasSession == rhs.hasSession
              && lhs.isForcePulling == rhs.isForcePulling
+--- a/iOS/Agent/Chat/ChatModels.swift
++++ b/iOS/Agent/Chat/ChatModels.swift
+@@ -214,7 +214,7 @@
+ }
+ 
+ /// A single block within an assistant turn.
+-final class AssistantBlock: Identifiable, ObservableObject {
++final class AssistantBlock: Identifiable, ObservableObject, @unchecked Sendable {
+     let id = UUID()
+     @Published var kind: AssistantBlockKind
+     @Published var content: String
+--- a/iOS/Agent/Chat/AIChatViewModel+ToolPreflight.swift
++++ b/iOS/Agent/Chat/AIChatViewModel+ToolPreflight.swift
+@@ -207,7 +207,7 @@
+     /// never a broken tool run, so rejecting the whole call over it is pure
+     /// downside. Preflight skips these when checking for missing required
+     /// fields. [T-preflight-tool-title-nonblocking]
+-    static let preflightNonBlockingFields: Set<String> = ["tool_title"]
++    nonisolated static let preflightNonBlockingFields: Set<String> = ["tool_title"]
+ 
+     /// (tool name → field names) where an EMPTY STRING is a semantically valid
+     /// value and must not be treated as "missing". Distinct from
+@@ -218,7 +218,7 @@
+     /// "Use empty string to delete old_string", so blocking `new_string: ""`
+     /// broke a promised deletion workflow and pushed the model into
+     /// shell_execute workarounds. [T-preflight-empty-string-allowed]
+-    static let preflightEmptyStringAllowedFields: [String: Set<String>] = [
++    nonisolated static let preflightEmptyStringAllowedFields: [String: Set<String>] = [
+         "file_edit": ["new_string"],
+     ]
+ 
