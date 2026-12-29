@@ -244,6 +244,7 @@ targets:
         CURRENT_PROJECT_VERSION: "49"
         SWIFT_VERSION: "5.0"
         OTHER_SWIFT_FLAGS: "$(inherited) -Xfrontend -solver-expression-time-threshold=120000"
+        SWIFT_OBJC_INTERFACE_HEADER_NAME: Minis-Swift.h
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_FILE: FileBoxApp/Info.plist
         GENERATE_INFOPLIST_FILE: YES
