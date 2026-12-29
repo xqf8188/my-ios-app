@@ -116,8 +116,10 @@ struct GuideView: View {
                     searchResults
                 } else if segment == 0 {
                     categoryList
-                } else {
+                } else if segment == 1 {
                     externalList
+                } else {
+                    workspaceList
                 }
             }
             .background { ShuGuideBackground() }
@@ -177,7 +179,7 @@ struct GuideView: View {
         }
     }
 
-    // 顶栏照原版：指南 | Shu 文件/外部数据 分段 | + 编辑
+    // 顶栏照原版：指南 | Shu 文件/外部数据/工作区 分段 | + 编辑
     var header: some View {
         HStack(spacing: 10) {
             Text("指南")
@@ -210,6 +212,7 @@ struct GuideView: View {
             Picker("", selection: $segment) {
                 Text("Shu 文件").tag(0)
                 Text("外部数据").tag(1)
+                Text("工作区").tag(2)
             }
             .pickerStyle(.segmented)
             .glassCard(cornerRadius: 10)
@@ -374,6 +377,18 @@ struct GuideView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+    }
+
+    var workspaceList: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "square.grid.2x2")
+                .font(.system(size: 44))
+                .foregroundStyle(.secondary)
+            Text("功能待定")
+                .font(.headline)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     var searchResults: some View {
