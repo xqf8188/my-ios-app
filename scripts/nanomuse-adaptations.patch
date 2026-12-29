@@ -855,3 +855,32 @@
      private func refreshRemoteDeviceSessions() async {
          let allDevices = await ChatStore.shared.listSyncDevices()
          let devices = allDevices.filter { $0.id != DeviceIdentity.deviceId }
+--- a/iOS/Views/Chat/AIChatView.swift
++++ b/iOS/Views/Chat/AIChatView.swift
+@@ -5170,7 +5170,7 @@
+     let key: Key
+     @ViewBuilder let content: () -> Content
+ 
+-    static func == (lhs: Self, rhs: Self) -> Bool { lhs.key == rhs.key }
++    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.key == rhs.key }
+ 
+     @ViewBuilder
+     var body: some View {
+@@ -5255,7 +5255,7 @@
+     @ViewBuilder let title: () -> Title
+     @ViewBuilder let trailing: () -> Trailing
+ 
+-    static func == (lhs: Self, rhs: Self) -> Bool {
++    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+         let eq = lhs.key == rhs.key
+         #if DEBUG
+         if !eq {
+@@ -5368,7 +5368,7 @@
+     let onCopyRequests: () -> Void
+     let onCopySessionData: () -> Void
+ 
+-    static func == (lhs: Self, rhs: Self) -> Bool {
++    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+         lhs.messagesEmpty == rhs.messagesEmpty
+             && lhs.hasSession == rhs.hasSession
+             && lhs.isForcePulling == rhs.isForcePulling
