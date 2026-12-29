@@ -915,3 +915,36 @@
          "file_edit": ["new_string"],
      ]
  
+--- a/iOS/Views/ContentView.swift
++++ b/iOS/Views/ContentView.swift
+@@ -1254,7 +1254,7 @@
+     /// override where the user just chose to be.
+     private static let pendingBackgroundNavigationTTL: TimeInterval = 90
+ 
+-    var body: some View {
++    private var shuBodyStage1: some View {
+         GeometryReader { geo in
+             let wide = isIPad && geo.size.width >= compactThreshold
+             Group {
+@@ -1402,6 +1402,10 @@
+                 switchToSession(sessionId)
+             }
+         }
++    }
++
++    private var shuBodyStage2: some View {
++        shuBodyStage1
+         .fullScreenCover(isPresented: $showTerminal) {
+             NavigationStack {
+                 ISHTerminalView(showCloseButton: true)
+@@ -1587,6 +1591,10 @@
+                 .animation(.easeInOut(duration: 0.2), value: isExporting)
+             }
+         }
++    }
++
++    var body: some View {
++        shuBodyStage2
+         .task { await shuInitialLoadTask() }
+         .onReceive(NotificationCenter.default.publisher(for: .cloudSyncDidFetchChanges)) { _ in
+             // [T-ios-state-publish-offmain-crash] cloud-sync fetch fires off-main;
