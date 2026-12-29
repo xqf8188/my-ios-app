@@ -768,3 +768,90 @@
              }
          }
      }
+--- a/iOS/Views/ContentView.swift
++++ b/iOS/Views/ContentView.swift
+@@ -1313,40 +1313,7 @@
+                 openSessionForPendingQuickAction()
+             }
+         }
+-        .onAppear {
+-            if quickActionRouter.newChatTrigger != consumedQuickActionTrigger {
+-                consumedQuickActionTrigger = quickActionRouter.newChatTrigger
+-                // Defer one runloop so the NavigationStack body has a
+-                // chance to attach `$navigationPath` before we append to
+-                // it — otherwise the append on a freshly-mounted stack
+-                // can be lost.
+-                DispatchQueue.main.async {
+-                    handleNewChatRequest()
+-                }
+-            }
+-            // The Appearance language picker wrote "pendingSettingsReopen"
+-            // right before changing appLanguage, which forced the root
+-            // `.id(appLanguage)` rebuild that just dropped + re-mounted us.
+-            // Reopen the Settings sheet so the user lands back where they
+-            // were instead of stranded on the chat list. SettingsSheet's
+-            // own onAppear pushes the saved destination onto its navPath.
+-            if UserDefaults.standard.string(forKey: "pendingSettingsReopen") != nil {
+-                DispatchQueue.main.async {
+-                    activeToolSheet = .settings
+-                }
+-            }
+-            // [T-ios-bg-nav-push-watchdog] Backstop for the scenePhase flush.
+-            // `.onChange(of: scenePhase)` only fires on a TRANSITION, so a
+-            // deferral that happened before this view mounted — a cold launch
+-            // straight into the background, or a root remount (the
+-            // `.id(appLanguage)` rebuild above) — would leave the push stranded
+-            // with no later transition to release it. Deferred one runloop for
+-            // the same reason the quick-action path above is: the
+-            // NavigationStack must have attached `$navigationPath` first.
+-            DispatchQueue.main.async {
+-                flushPendingBackgroundNavigation()
+-            }
+-        }
++        .onAppear { shuOnAppear() }
+         .onReceive(NotificationCenter.default.publisher(for: .sessionDidCreate)) { note in
+             guard isWideLayout, let newId = note.object as? String else { return }
+             let noteDraftId = (note.userInfo as? [String: String])?["draftId"]
+@@ -3853,6 +3820,42 @@
+             await refreshRemoteDeviceSessions()
+     }
+ 
++    // Shu build fix: extracted from body .onAppear to avoid Swift type-check timeout.
++    private func shuOnAppear() {
++            if quickActionRouter.newChatTrigger != consumedQuickActionTrigger {
++                consumedQuickActionTrigger = quickActionRouter.newChatTrigger
++                // Defer one runloop so the NavigationStack body has a
++                // chance to attach `$navigationPath` before we append to
++                // it — otherwise the append on a freshly-mounted stack
++                // can be lost.
++                DispatchQueue.main.async {
++                    handleNewChatRequest()
++                }
++            }
++            // The Appearance language picker wrote "pendingSettingsReopen"
++            // right before changing appLanguage, which forced the root
++            // `.id(appLanguage)` rebuild that just dropped + re-mounted us.
++            // Reopen the Settings sheet so the user lands back where they
++            // were instead of stranded on the chat list. SettingsSheet's
++            // own onAppear pushes the saved destination onto its navPath.
++            if UserDefaults.standard.string(forKey: "pendingSettingsReopen") != nil {
++                DispatchQueue.main.async {
++                    activeToolSheet = .settings
++                }
++            }
++            // [T-ios-bg-nav-push-watchdog] Backstop for the scenePhase flush.
++            // `.onChange(of: scenePhase)` only fires on a TRANSITION, so a
++            // deferral that happened before this view mounted — a cold launch
++            // straight into the background, or a root remount (the
++            // `.id(appLanguage)` rebuild above) — would leave the push stranded
++            // with no later transition to release it. Deferred one runloop for
++            // the same reason the quick-action path above is: the
++            // NavigationStack must have attached `$navigationPath` first.
++            DispatchQueue.main.async {
++                flushPendingBackgroundNavigation()
++            }
++    }
++
+     private func refreshRemoteDeviceSessions() async {
+         let allDevices = await ChatStore.shared.listSyncDevices()
+         let devices = allDevices.filter { $0.id != DeviceIdentity.deviceId }
