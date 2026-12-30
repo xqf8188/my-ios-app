@@ -1296,3 +1296,41 @@
              VoiceProviderResolver.resolvedOutputCandidates().compactMap { entry in
                  guard let p = VoiceProviderResolver.outputProvider(for: entry) else { return nil }
                  return Candidate(key: entry.id, modelId: entry.model.id,
+--- a/iOS/Views/Chat/Voice/SpeechPlayerControl.swift
++++ b/iOS/Views/Chat/Voice/SpeechPlayerControl.swift
+@@ -490,8 +490,35 @@
+ 
+     // MARK: - Expanded
+ 
++    /// True while read-replies audio is actually playing (system or cloud).
++    private var isPlayingNow: Bool {
++        (state.isReadingAloud && !state.speechPaused) || voicePlayer.isPlaying
++    }
++    /// Play/pause only acts when something is playing or paused mid-reply;
++    /// otherwise it is shown disabled rather than pretending to start audio.
++    private var canTogglePlay: Bool {
++        state.isReadingAloud || state.speechPaused
++            || voicePlayer.isPlaying || voicePlayer.isPaused
++            || voicePlayer.hasPendingAudio
++    }
++
+     private var expandedCapsule: some View {
+         HStack(spacing: 10) {
++            // Play / pause button for read-replies.
++            Button {
++                if state.isMuted { state.isMuted = false }
++                state.togglePause(); bumpIdle()
++            } label: {
++                Image(systemName: isPlayingNow ? "pause.fill" : "play.fill")
++                    .font(.system(size: 15, weight: .semibold))
++                    .foregroundStyle(canTogglePlay ? Color.accentColor : Color.secondary)
++                    .opacity(canTogglePlay ? 1.0 : 0.45)
++                    .frame(width: 28, height: 28)
++            }
++            .buttonStyle(.plain)
++            .disabled(!canTogglePlay)
++            .accessibilityLabel(isPlayingNow ? "暂停朗读" : "播放朗读")
++
+             // Pause / resume — on = blue speaker, off = dimmed muted-speaker.
+             // Speaker = MUTE toggle (temporary silence; capsule stays visible).
+             Button {
