@@ -1760,3 +1760,14 @@
                  }
              @unknown default:
                  continue
+--- a/iOS/Providers/Voice/VoiceProvider+System.swift
++++ b/iOS/Providers/Voice/VoiceProvider+System.swift
+@@ -321,7 +321,7 @@
+             throw VoiceProviderError.parseError("System TTS: bad audio format")
+         }
+ 
+-        var audio = Data()
++        var pcm = Data()
+         func appendInt16(_ buf: AVAudioPCMBuffer) {
+             guard let ch = buf.int16ChannelData, buf.frameLength > 0 else { return }
+             pcm.append(UnsafeBufferPointer(start: ch[0], count: Int(buf.frameLength) * channels))
