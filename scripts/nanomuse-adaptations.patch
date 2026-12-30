@@ -1334,3 +1334,110 @@
              // Pause / resume — on = blue speaker, off = dimmed muted-speaker.
              // Speaker = MUTE toggle (temporary silence; capsule stays visible).
              Button {
+--- a/iOS/Providers/ProviderConfigStore.swift
++++ b/iOS/Providers/ProviderConfigStore.swift
+@@ -1043,6 +1043,10 @@
+             || id.hasPrefix(SystemVoiceProvider.builtinProviderId + "/") {
+             return SystemVoiceProvider.providerInstance
+         }
++        if id == MicrosoftEdgeVoiceCatalog.providerId
++            || id.hasPrefix(MicrosoftEdgeVoiceCatalog.providerId + "/") {
++            return MicrosoftEdgeVoiceCatalog.providerInstance
++        }
+         return config.instances.first { $0.id == id }
+     }
+ 
+--- a/iOS/Providers/Voice/VoiceProviderFactory.swift
++++ b/iOS/Providers/Voice/VoiceProviderFactory.swift
+@@ -30,6 +30,9 @@
+         if instance.id == SystemVoiceProvider.builtinProviderId {
+             return SystemVoiceProvider.shared
+         }
++        if instance.id == MicrosoftEdgeVoiceCatalog.providerId {
++            return MicrosoftEdgeVoiceProvider.shared
++        }
+ 
+         let apiKey = ProviderKeychainHelper.loadAPIKey(instanceId: instance.id, caller: "VoiceFactory")
+         let custom = instance.effectiveCustomBaseURL
+--- a/iOS/Views/Providers/ModelQuickTestSheet.swift
++++ b/iOS/Views/Providers/ModelQuickTestSheet.swift
+@@ -240,8 +240,10 @@
+                   let voice = VoiceProviderFactory.make(for: instance), voice.supportsVoiceOutput else {
+                 throw QuickTestError.unsupported(AppLocalized("This model can't be used for speech output."))
+             }
++            let isMicrosoft = entry.providerInstanceId == MicrosoftEdgeVoiceCatalog.providerId
+             let req = VoiceOutputRequest(
+-                input: "Hi! This is nanoMuse testing text to speech.",
++                input: isMicrosoft ? "你好，这是微软在线语音测试。"
++                                   : "Hi! This is nanoMuse testing text to speech.",
+                 model: entry.model.id, voice: entry.model.id, speed: nil, responseFormat: .mp3)
+             let data = try await voice.synthesize(req)
+             guard !data.isEmpty else { throw QuickTestError.noOutput(AppLocalized("No audio was returned.")) }
+--- a/iOS/Providers/Voice/VoiceProvider+System.swift
++++ b/iOS/Providers/Voice/VoiceProvider+System.swift
+@@ -487,9 +487,13 @@
+     }
+ }
+ 
+-final class MicrosoftEdgeVoiceProvider: VoiceOutputCapable {
++final class MicrosoftEdgeVoiceProvider: VoiceInputCapable, VoiceOutputCapable {
+     static let shared = MicrosoftEdgeVoiceProvider()
+     var supportsVoiceOutput: Bool { true }
++    var supportsVoiceInput: Bool { false }
++    func transcribe(_ request: VoiceInputRequest) async throws -> VoiceInputResponse {
++        throw VoiceProviderError.unsupported("Microsoft online voices are text-to-speech only")
++    }
+     private init() {}
+ 
+     private static let trustedToken = "6A5AA1D4EAFF4E9FB37E23D68491D6F4"
+--- a/iOS/Agent/Shell/OnDemandBash.swift
++++ b/iOS/Agent/Shell/OnDemandBash.swift
+@@ -43,6 +43,20 @@
+         case unavailable(reason: String)  // fall back to sh; reason for the reminder
+     }
+ 
++    private var commonToolsChecked = false
++    /// Preinstall python3 + curl on first shell use (the stock rootfs lacks
++    /// them, so agent commands failed until a manual `apk add`). Once per
++    /// launch; failure is silent — commands then fail as before.
++    func ensureCommonTools(executor: Executor) async {
++        guard !commonToolsChecked else { return }
++        commonToolsChecked = true
++        if await executor.run("command -v python3 >/dev/null 2>&1 && command -v curl >/dev/null 2>&1", 15) == 0 {
++            return
++        }
++        guard await networkReachable() else { return }
++        _ = await executor.run("apk add --no-cache python3 curl", 180)
++    }
++
+     /// Ensure bash is usable. Idempotent + cached.
+     func ensureBash(executor: Executor) async -> Outcome {
+         switch availability {
+--- a/iOS/Agent/Chat/AIChatViewModel+ISHCommand.swift
++++ b/iOS/Agent/Chat/AIChatViewModel+ISHCommand.swift
+@@ -29,6 +29,7 @@
+         // charged against `effectiveTimeout` (it has its own budget inside
+         // OnDemandBash). Only the shell_execute path reaches here; the
+         // interactive terminal uses a different path and is untouched.
++        await OnDemandBash.shared.ensureCommonTools(executor: ishExecutor(sessionId: sid))
+         let bashism = BashismDetector.detect(command)
+         var bashReminder: String? = nil
+         if bashism.needsBash {
+--- a/iOS/Providers/ProviderConfigStore.swift
++++ b/iOS/Providers/ProviderConfigStore.swift
+@@ -562,6 +562,15 @@
+         if config.defaultPrimaryGroupId == nil, let firstGroup = config.modelGroups.first {
+             config.defaultPrimaryGroupId = firstGroup.id
+         }
++        // Seed agent-loop entries from the default primary group when empty,
++        // so defaults.agentLoopEntries is not silently [] while a usable
++        // default model exists.
++        if config.agentLoopModelEntryIds.isEmpty && config.agentLoopGroupIds.isEmpty,
++           let defId = config.defaultPrimaryGroupId,
++           let group = config.modelGroups.first(where: { $0.id == defId }),
++           !group.memberEntryIds.isEmpty {
++            config.agentLoopModelEntryIds = group.memberEntryIds
++        }
+         // Infer output modalities from model names for entries that don't have modalityOverride yet.
+         for i in config.modelEntries.indices {
+             let entry = config.modelEntries[i]
