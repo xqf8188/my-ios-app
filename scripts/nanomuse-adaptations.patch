@@ -1640,3 +1640,123 @@
          req.setValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0",
                       forHTTPHeaderField: "User-Agent")
          let task = URLSession.shared.webSocketTask(with: req)
+--- a/iOS/Providers/Voice/VoiceProvider+System.swift
++++ b/iOS/Providers/Voice/VoiceProvider+System.swift
+@@ -702,8 +702,17 @@
+         req.setValue("muid=\(muid);", forHTTPHeaderField: "Cookie")
+         req.setValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0",
+                      forHTTPHeaderField: "User-Agent")
+-        let task = URLSession.shared.webSocketTask(with: req)
++        req.setValue("no-cache", forHTTPHeaderField: "Pragma")
++        req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
++        req.setValue("en-US,en;q=0.9", forHTTPHeaderField: "Accept-Language")
++        // Wait for the handshake to actually open before sending; sending
++        // immediately can fail with ENOTCONN ("Socket未连接") on iOS.
++        let waiter = MicrosoftWSOpenWaiter()
++        let session = URLSession(configuration: .default, delegate: waiter, delegateQueue: nil)
++        let task = session.webSocketTask(with: req)
+         task.resume()
++        try await waiter.waitOpen()
++        defer { session.invalidateAndCancel() }
+         defer { task.cancel(with: .normalClosure, reason: nil) }
+ 
+         let config = "X-Timestamp:\(Self.timestamp())\r\n"
+@@ -769,3 +778,52 @@
+         return wav
+     }
+ }
++
++/// Waits for a WebSocket handshake to open (or fail with the real error).
++final class MicrosoftWSOpenWaiter: NSObject, URLSessionWebSocketDelegate {
++    private var continuation: CheckedContinuation<Void, Error>?
++    private var result: Result<Void, Error>?
++    private let lock = NSLock()
++
++    func waitOpen() async throws {
++        try await withCheckedThrowingContinuation { cont in
++            lock.lock()
++            if let result {
++                lock.unlock()
++                cont.resume(with: result)
++            } else {
++                continuation = cont
++                lock.unlock()
++            }
++        }
++    }
++
++    private func finish(_ r: Result<Void, Error>) {
++        lock.lock()
++        if result != nil { lock.unlock(); return }
++        result = r
++        let cont = continuation
++        continuation = nil
++        lock.unlock()
++        cont?.resume(with: r)
++    }
++
++    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask,
++                    didOpenWithProtocol protocol: String?) {
++        finish(.success(()))
++    }
++
++    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask,
++                    didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
++        let text = reason.flatMap { String(data: $0, encoding: .utf8) } ?? ""
++        finish(.failure(VoiceProviderError.parseError(
++            "Microsoft voice: connection closed (\(closeCode.rawValue)) \(text)")))
++    }
++
++    func urlSession(_ session: URLSession, task: URLSessionTask,
++                    didCompleteWithError error: Error?) {
++        if let error {
++            finish(.failure(error))
++        }
++    }
++}
+--- a/iOS/Providers/Voice/VoiceProvider+System.swift
++++ b/iOS/Providers/Voice/VoiceProvider+System.swift
+@@ -321,7 +321,7 @@
+             throw VoiceProviderError.parseError("System TTS: bad audio format")
+         }
+ 
+-        var pcm = Data()
++        var audio = Data()
+         func appendInt16(_ buf: AVAudioPCMBuffer) {
+             guard let ch = buf.int16ChannelData, buf.frameLength > 0 else { return }
+             pcm.append(UnsafeBufferPointer(start: ch[0], count: Int(buf.frameLength) * channels))
+@@ -719,7 +719,7 @@
+             + "Content-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n"
+             + "{\"context\":{\"synthesis\":{\"audio\":{\"metadataoptions\":"
+             + "{\"sentenceBoundaryEnabled\":\"false\",\"wordBoundaryEnabled\":\"false\"},"
+-            + "\"outputFormat\":\"riff-24khz-16bit-mono-pcm\"}}}}"
++            + "\"outputFormat\":\"audio-24khz-48kbitrate-mono-mp3\"}}}}"
+         try await task.send(.string(config))
+ 
+         let escaped = request.input
+@@ -733,7 +733,7 @@
+             + "X-Timestamp:\(Self.timestamp())Z\r\nPath:ssml\r\n\r\n" + ssml
+         try await task.send(.string(ssmlMsg))
+ 
+-        var pcm = Data()
++        var audio = Data()
+         let deadline = Date().addingTimeInterval(30)
+         while Date() < deadline {
+             let msg = try await task.receive()
+@@ -742,13 +742,13 @@
+                 guard data.count > 2 else { continue }
+                 let headerLen = Int(data[0]) << 8 | Int(data[1])
+                 guard data.count > 2 + headerLen else { continue }
+-                pcm.append(data.subdata(in: (2 + headerLen)..<data.count))
++                audio.append(data.subdata(in: (2 + headerLen)..<data.count))
+             case .string(let text):
+                 if text.contains("Path:turn.end") {
+-                    guard !pcm.isEmpty else {
++                    guard !audio.isEmpty else {
+                         throw VoiceProviderError.parseError("Microsoft voice: no audio")
+                     }
+-                    return Self.wrapWav(pcm)
++                    return audio
+                 }
+             @unknown default:
+                 continue

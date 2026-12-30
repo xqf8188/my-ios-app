@@ -99,58 +99,85 @@ struct ShuVideoPlayerView: View {
                         }
                     }
                     Spacer()
-                    // 按键排照图2大小，放在进度条上方红圈位置
-                    HStack {
-                        Button { locked.toggle() } label: {
-                            Image(systemName: locked ? "lock.fill" : "lock.open")
-                                .font(.system(size: 20)).foregroundStyle(.white)
-                                .frame(width: 48, height: 48)
-                                .background(.black.opacity(0.45), in: Circle())
-                        }
-                        Spacer()
-                        if !locked {
-                            Button { model.seek(by: -10) } label: {
-                                Image(systemName: "gobackward.10")
-                                    .font(.system(size: 34)).foregroundStyle(.white)
-                                    .frame(width: 48, height: 48)
-                            }
-                            Spacer()
-                            Button { model.togglePlay() } label: {
-                                Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                                    .font(.system(size: 28)).foregroundStyle(.white)
-                                    .frame(width: 64, height: 64)
-                                    .background(.black.opacity(0.45), in: Circle())
-                            }
-                            Spacer()
-                            Button { model.seek(by: 10) } label: {
-                                Image(systemName: "goforward.10")
-                                    .font(.system(size: 34)).foregroundStyle(.white)
-                                    .frame(width: 48, height: 48)
-                            }
-                            Spacer()
-                            Button { model.screenshot { shotMessage = $0 } } label: {
-                                Image(systemName: "camera")
+                    if locked {
+                        HStack {
+                            Button { locked.toggle() } label: {
+                                Image(systemName: "lock.fill")
                                     .font(.system(size: 20)).foregroundStyle(.white)
                                     .frame(width: 48, height: 48)
                                     .background(.black.opacity(0.45), in: Circle())
                             }
+                            Spacer()
                         }
-                    }
-                    .padding(.bottom, 18)
-                    if !locked {
+                        .padding(.bottom, 18)
+                    } else {
+                        // 播放控制条照图：一整块毛玻璃圆角条，上排时间+进度+总时长，
+                        // 下排 7 个白色描边图标键，按键功能不变。
+                        VStack(spacing: 14) {
+                            HStack(spacing: 14) {
+                                Text(model.timeText(model.currentTime))
+                                    .font(.system(size: 17)).foregroundStyle(.white)
+                                    .monospacedDigit()
+                                Slider(value: Binding(get: { model.currentTime },
+                                                      set: { model.seek(to: $0) }),
+                                       in: 0...max(model.duration, 1))
+                                    .tint(.white)
+                                Text(model.timeText(model.duration))
+                                    .font(.system(size: 17)).foregroundStyle(.white)
+                                    .monospacedDigit()
+                            }
+                            HStack {
+                                Button { model.screenshot { shotMessage = $0 } } label: {
+                                    Image(systemName: "camera")
+                                        .font(.system(size: 26)).foregroundStyle(.white)
+                                        .frame(maxWidth: .infinity)
+                                }
+                                Button { locked.toggle() } label: {
+                                    Image(systemName: "record.circle")
+                                        .font(.system(size: 26)).foregroundStyle(.white)
+                                        .frame(maxWidth: .infinity)
+                                }
+                                Button { model.seek(by: -10) } label: {
+                                    Image(systemName: "gobackward.10")
+                                        .font(.system(size: 30)).foregroundStyle(.white)
+                                        .frame(maxWidth: .infinity)
+                                }
+                                Button { model.togglePlay() } label: {
+                                    Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                                        .font(.system(size: 36)).foregroundStyle(.white)
+                                        .frame(maxWidth: .infinity)
+                                }
+                                Button { model.seek(by: 10) } label: {
+                                    Image(systemName: "goforward.10")
+                                        .font(.system(size: 30)).foregroundStyle(.white)
+                                        .frame(maxWidth: .infinity)
+                                }
+                                Button { model.togglePiP { shotMessage = $0 } } label: {
+                                    Image(systemName: "pip.enter")
+                                        .font(.system(size: 26)).foregroundStyle(.white)
+                                        .frame(maxWidth: .infinity)
+                                }
+                                Button {
+                                    model.gravity = model.gravity == .resizeAspectFill ? .resizeAspect : .resizeAspectFill
+                                    model.aspectRatio = nil
+                                } label: {
+                                    Image(systemName: "rectangle.inset.filled")
+                                        .font(.system(size: 24)).foregroundStyle(.white)
+                                        .frame(maxWidth: .infinity)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 22).padding(.vertical, 18)
+                        .background(.ultraThinMaterial.opacity(0.85),
+                                    in: RoundedRectangle(cornerRadius: 28))
+                        .overlay(RoundedRectangle(cornerRadius: 28)
+                            .stroke(.white.opacity(0.25), lineWidth: 1))
+                        .padding(.bottom, 14)
                         VStack(spacing: 6) {
                             if !model.resolutionText.isEmpty {
                                 Text(model.resolutionText)
                                     .font(.footnote).foregroundStyle(.white.opacity(0.9))
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            HStack(spacing: 10) {
-                                Text(model.timeText(model.currentTime)).font(.caption).foregroundStyle(.white)
-                                Slider(value: Binding(get: { model.currentTime },
-                                                      set: { model.seek(to: $0) }),
-                                       in: 0...max(model.duration, 1))
-                                Text("-" + model.timeText(max(model.duration - model.currentTime, 0)))
-                                    .font(.caption).foregroundStyle(.white)
                             }
                             HStack {
                                 Menu {
@@ -165,13 +192,6 @@ struct ShuVideoPlayerView: View {
                                         .overlay(Capsule().stroke(.white.opacity(0.35)))
                                 }
                                 Spacer()
-                                Button {
-                                    model.gravity = model.gravity == .resizeAspectFill ? .resizeAspect : .resizeAspectFill
-                                    model.aspectRatio = nil
-                                } label: {
-                                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                        .font(.title3).foregroundStyle(.white).padding(10)
-                                }
                                 Button { withAnimation { model.rotate() } } label: {
                                     Image(systemName: "rectangle.portrait.rotate")
                                         .font(.title3).foregroundStyle(.white).padding(10)
