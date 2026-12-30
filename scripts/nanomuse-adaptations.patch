@@ -948,3 +948,351 @@
          .task { await shuInitialLoadTask() }
          .onReceive(NotificationCenter.default.publisher(for: .cloudSyncDidFetchChanges)) { _ in
              // [T-ios-state-publish-offmain-crash] cloud-sync fetch fires off-main;
+--- a/iOS/Providers/Voice/VoiceProviderResolver.swift
++++ b/iOS/Providers/Voice/VoiceProviderResolver.swift
+@@ -1,4 +1,5 @@
+ import Foundation
++import AVFoundation
+ import UIKit
+ import SwiftUI
+ 
+@@ -10,17 +11,31 @@
+ // direction, and returns the first usable provider. Falls back to the offline
+ // System provider when nothing in the group is usable (or no group is set).
+ 
+-/// In-memory voice model override — like an input method's current selection.
+-/// Set by the Voice Model Selector, takes precedence over the configured group,
+-/// and is NOT persisted: it resets to the configured default on cold start.
++/// Voice model override — like an input method's current selection.
++/// Set by the Voice Model Selector and takes precedence over the configured
++/// group. Persisted: picking a specific System voice must survive a cold
++/// start, otherwise the picker looks like the selection never took effect.
+ @MainActor
+ final class VoiceSelectionStore: ObservableObject {
+     static let shared = VoiceSelectionStore()
++    private static let inputKey = "voiceSelectionInputEntryId"
++    private static let outputKey = "voiceSelectionOutputEntryId"
+     /// Selected ModelEntry id for ASR (nil = use configured group / System).
+-    @Published var inputEntryId: String?
++    @Published var inputEntryId: String? {
++        didSet { Self.persist(inputEntryId, key: Self.inputKey) }
++    }
+     /// Selected ModelEntry id for TTS.
+-    @Published var outputEntryId: String?
+-    private init() {}
++    @Published var outputEntryId: String? {
++        didSet { Self.persist(outputEntryId, key: Self.outputKey) }
++    }
++    private static func persist(_ value: String?, key: String) {
++        if let value { UserDefaults.standard.set(value, forKey: key) }
++        else { UserDefaults.standard.removeObject(forKey: key) }
++    }
++    private init() {
++        inputEntryId = UserDefaults.standard.string(forKey: Self.inputKey)
++        outputEntryId = UserDefaults.standard.string(forKey: Self.outputKey)
++    }
+ }
+ 
+ /// In-memory composer input-mode (voice vs text), shared across ALL chat
+@@ -444,7 +459,18 @@
+ 
+     /// Display name of the currently-resolved TTS engine (for UI).
+     static func outputModelLabel(includeInstance: Bool = true) -> String {
+-        label(for: resolvedOutputEntry(), includeInstance: includeInstance)
++        // A specific picked System voice must show ITS name on the capsule;
++        // resolvedOutputEntry() is nil for System selections, which used to
++        // collapse every pick to the generic "System" label and made the
++        // selection look like it never took effect.
++        if let vid = resolvedSystemOutputVoiceId(),
++           let voice = AVSpeechSynthesisVoice(identifier: vid) {
++            return voice.name
++        }
++        if isSystemEntry(VoiceSelectionStore.shared.outputEntryId) {
++            return AppLocalized("System Voice (Auto)", comment: "Built-in TTS auto-by-language option")
++        }
++        return label(for: resolvedOutputEntry(), includeInstance: includeInstance)
+     }
+ 
+     /// Name of the group the resolved ASR entry belongs to (the configured voice
+--- a/iOS/NanoMuse/NanoMuseSettings.swift
++++ b/iOS/NanoMuse/NanoMuseSettings.swift
+@@ -148,10 +148,6 @@
+             Group {
+                 NanoMuseRowDivider()
+                 NanoMuseLinkRow(title: AppLocalized("Mount External Folders")) { MountedFoldersSettingsView() }
+-                if #available(iOS 17.0, *) {
+-                    NanoMuseRowDivider()
+-                    NanoMuseLinkRow(title: AppLocalized("iCloud Sync")) { CloudSyncSettingsV2View() }
+-                }
+                 NanoMuseRowDivider()
+                 NanoMuseLinkRow(title: AppLocalized("Backup & Restore")) { BackupAndRestoreView() }
+             }
+--- a/iOS/Agent/Sync/V2/SyncV2Bootstrap.swift
++++ b/iOS/Agent/Sync/V2/SyncV2Bootstrap.swift
+@@ -42,26 +42,12 @@
+     /// Override via the `cloudSync.v2.enabled` UserDefaults key directly
+     /// during development.
+     static var isEnabled: Bool {
+-        let key = "cloudSync.v2.enabled"
+-        if UserDefaults.standard.object(forKey: key) == nil {
+-            // Inherit from v1 if the user ever interacted with that
+-            // toggle (object(forKey:) returns non-nil once any write
+-            // occurred — including the v1 engine's own write-back at
+-            // init). If neither key exists this is a clean install:
+-            // default OFF.
+-            let v1Key = "cloudSync.enabled"
+-            let inherited: Bool
+-            if let v1 = UserDefaults.standard.object(forKey: v1Key) as? Bool {
+-                inherited = v1
+-                logger.info("[SyncCore] v2 isEnabled bootstrap — inheriting v1 cloudSync.enabled=\(v1)")
+-            } else {
+-                inherited = false
+-                logger.info("[SyncCore] v2 isEnabled bootstrap — fresh install, defaulting OFF")
+-            }
+-            UserDefaults.standard.set(inherited, forKey: key)
+-            return inherited
+-        }
+-        return UserDefaults.standard.bool(forKey: key)
++        // iCloud Sync removed in Shu: the enterprise-signed build has no
++        // iCloud entitlement, opening sync crashed. Always off, and clear
++        // any stored toggle so Force iCloud Sync rows stay hidden.
++        UserDefaults.standard.set(false, forKey: "cloudSync.v2.enabled")
++        UserDefaults.standard.set(false, forKey: "cloudSync.enabled")
++        return false
+     }
+ 
+     static func setEnabled(_ enabled: Bool) {
+--- a/iOS/Providers/Voice/VoiceProvider+System.swift
++++ b/iOS/Providers/Voice/VoiceProvider+System.swift
+@@ -1,4 +1,5 @@
+ import Foundation
++import CryptoKit
+ import Speech
+ import AVFoundation
+ 
+@@ -442,3 +443,152 @@
+     }
+ }
+ 
++
++// MARK: - Microsoft Edge online voices (read-replies)
++//
++// Microsoft neural voices (Xiaoxiao, Yunxi, ...) have NO downloadable offline
++// pack — synthesis is online only, via the free Edge read-aloud service.
++// No API key. Requires network; callers fall back to the System voice on
++// failure. Selection id: "microsoft-edge-tts/<voiceId>".
++
++enum MicrosoftEdgeVoiceCatalog {
++    static let providerId = "microsoft-edge-tts"
++    static let voices: [(id: String, name: String)] = [
++        ("zh-CN-XiaoxiaoNeural", "微软晓晓（女声，在线）"),
++        ("zh-CN-YunxiNeural", "微软云希（男声，在线）"),
++        ("zh-CN-YunyangNeural", "微软云扬（男声，在线）"),
++        ("zh-CN-XiaoyiNeural", "微软晓伊（女声，在线）"),
++        ("zh-CN-YunjianNeural", "微软云健（男声，在线）"),
++        ("zh-CN-XiaoshuangNeural", "微软晓双（女声，在线）"),
++        ("zh-CN-liaoning-XiaobeiNeural", "微软晓北（辽宁女声，在线）"),
++        ("zh-CN-shaanxi-XiaoniNeural", "微软晓妮（陕西女声，在线）"),
++    ]
++    static let providerInstance = ProviderInstance(
++        id: providerId, label: "微软在线语音", providerType: .openAI,
++        credentialType: .apiKey, isEnabled: true,
++        createdAt: Date(timeIntervalSince1970: 0))
++    static func entries() -> [ModelEntry] {
++        voices.map { v in
++            ModelEntry(providerInstanceId: providerId,
++                       model: LLMModel(id: v.id, displayName: v.name,
++                                       provider: providerId,
++                                       modalityOverride: [.audioOutput]),
++                       isHidden: true)
++        }
++    }
++    static func selectedVoiceId(_ entryId: String?) -> String? {
++        guard let entryId, entryId.hasPrefix(providerId + "/") else { return nil }
++        let v = String(entryId.dropFirst(providerId.count + 1))
++        return voices.contains(where: { $0.id == v }) ? v : nil
++    }
++    static func displayName(forEntryId entryId: String?) -> String? {
++        guard let v = selectedVoiceId(entryId) else { return nil }
++        return voices.first(where: { $0.id == v })?.name
++    }
++}
++
++final class MicrosoftEdgeVoiceProvider: VoiceOutputCapable {
++    static let shared = MicrosoftEdgeVoiceProvider()
++    var supportsVoiceOutput: Bool { true }
++    private init() {}
++
++    private static let trustedToken = "6A5AA1D4EAFF4E9FB37E23D68491D6F4"
++
++    private static func secMsGec() -> String {
++        var ticks = Int64(Date().timeIntervalSince1970) + 11644473600
++        ticks -= ticks % 300
++        ticks *= 10_000_000
++        let digest = SHA256.hash(data: Data("\(ticks)\(trustedToken)".utf8))
++        return digest.map { String(format: "%02X", $0) }.joined()
++    }
++
++    private static func timestamp() -> String {
++        let f = DateFormatter()
++        f.locale = Locale(identifier: "en_US_POSIX")
++        f.timeZone = TimeZone(secondsFromGMT: 0)
++        f.dateFormat = "EEE MMM dd yyyy HH:mm:ss 'GMT+0000 (Coordinated Universal Time)'"
++        return f.string(from: Date())
++    }
++
++    func synthesize(_ request: VoiceOutputRequest) async throws -> Data {
++        let voice = request.model ?? request.voice ?? "zh-CN-XiaoxiaoNeural"
++        let connId = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
++        let urlString = "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1"
++            + "?TrustedClientToken=\(Self.trustedToken)"
++            + "&Sec-MS-GEC=\(Self.secMsGec())"
++            + "&Sec-MS-GEC-Version=1-143.0.3650.75"
++            + "&ConnectionId=\(connId)"
++        guard let url = URL(string: urlString) else {
++            throw VoiceProviderError.parseError("Microsoft voice: bad URL")
++        }
++        var req = URLRequest(url: url)
++        req.setValue("chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold", forHTTPHeaderField: "Origin")
++        req.setValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0",
++                     forHTTPHeaderField: "User-Agent")
++        let task = URLSession.shared.webSocketTask(with: req)
++        task.resume()
++        defer { task.cancel(with: .normalClosure, reason: nil) }
++
++        let config = "X-Timestamp:\(Self.timestamp())\r\n"
++            + "Content-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n"
++            + "{\"context\":{\"synthesis\":{\"audio\":{\"metadataoptions\":"
++            + "{\"sentenceBoundaryEnabled\":\"false\",\"wordBoundaryEnabled\":\"false\"},"
++            + "\"outputFormat\":\"riff-24khz-16bit-mono-pcm\"}}}}"
++        try await task.send(.string(config))
++
++        let escaped = request.input
++            .replacingOccurrences(of: "&", with: "&amp;")
++            .replacingOccurrences(of: "<", with: "&lt;")
++            .replacingOccurrences(of: ">", with: "&gt;")
++        let ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='zh-CN'>"
++            + "<voice name='\(voice)'><prosody pitch='+0Hz' rate='+0%' volume='+0%'>"
++            + escaped + "</prosody></voice></speak>"
++        let ssmlMsg = "X-RequestId:\(connId)\r\nContent-Type:application/ssml+xml\r\n"
++            + "X-Timestamp:\(Self.timestamp())Z\r\nPath:ssml\r\n\r\n" + ssml
++        try await task.send(.string(ssmlMsg))
++
++        var pcm = Data()
++        let deadline = Date().addingTimeInterval(30)
++        while Date() < deadline {
++            let msg = try await task.receive()
++            switch msg {
++            case .data(let data):
++                guard data.count > 2 else { continue }
++                let headerLen = Int(data[0]) << 8 | Int(data[1])
++                guard data.count > 2 + headerLen else { continue }
++                pcm.append(data.subdata(in: (2 + headerLen)..<data.count))
++            case .string(let text):
++                if text.contains("Path:turn.end") {
++                    guard !pcm.isEmpty else {
++                        throw VoiceProviderError.parseError("Microsoft voice: no audio")
++                    }
++                    return Self.wrapWav(pcm)
++                }
++            @unknown default:
++                continue
++            }
++        }
++        throw VoiceProviderError.parseError("Microsoft voice: timeout")
++    }
++
++    /// Wrap raw 24 kHz 16-bit mono PCM in a WAV container (the cloud player
++    /// concatenates WAV units on its split-retry path).
++    private static func wrapWav(_ pcm: Data) -> Data {
++        var wav = Data()
++        wav.append(contentsOf: Array("RIFF".utf8))
++        wav.appendUInt32LE(36 + UInt32(pcm.count))
++        wav.append(contentsOf: Array("WAVE".utf8))
++        wav.append(contentsOf: Array("fmt ".utf8))
++        wav.appendUInt32LE(16)
++        wav.appendUInt16LE(1)
++        wav.appendUInt16LE(1)
++        wav.appendUInt32LE(24000)
++        wav.appendUInt32LE(48000)
++        wav.appendUInt16LE(2)
++        wav.appendUInt16LE(16)
++        wav.append(contentsOf: Array("data".utf8))
++        wav.appendUInt32LE(UInt32(pcm.count))
++        wav.append(pcm)
++        return wav
++    }
++}
+--- a/iOS/Views/Providers/UnifiedModelPicker.swift
++++ b/iOS/Views/Providers/UnifiedModelPicker.swift
+@@ -303,6 +303,7 @@
+                 // list rebuilds when the user downloads/removes voice packs.
+                 pool.append(.systemTTS)
+                 pool.append(contentsOf: ModelEntry.systemTTSVoiceEntries())
++                pool.append(contentsOf: MicrosoftEdgeVoiceCatalog.entries())
+             }
+         }
+         if let f = config.candidateFilter { pool = pool.filter(f) }
+@@ -326,6 +327,12 @@
+         if !systemEntries.isEmpty {
+             result.append((SystemVoiceProvider.providerInstance, systemEntries))
+         }
++        let msEntries = candidateEntries.filter {
++            $0.providerInstanceId == MicrosoftEdgeVoiceCatalog.providerId
++        }
++        if !msEntries.isEmpty {
++            result.append((MicrosoftEdgeVoiceCatalog.providerInstance, msEntries))
++        }
+         let grouped = Dictionary(grouping: regularEntries, by: { $0.providerInstanceId })
+         var seen = Set<String>()
+         // [T-ios-model-picker-provider-order] Walk providerType-major, exactly
+--- a/iOS/Providers/Voice/VoiceProviderResolver.swift
++++ b/iOS/Providers/Voice/VoiceProviderResolver.swift
+@@ -467,6 +467,10 @@
+            let voice = AVSpeechSynthesisVoice(identifier: vid) {
+             return voice.name
+         }
++        if let msName = MicrosoftEdgeVoiceCatalog.displayName(
++            forEntryId: VoiceSelectionStore.shared.outputEntryId) {
++            return msName
++        }
+         if isSystemEntry(VoiceSelectionStore.shared.outputEntryId) {
+             return AppLocalized("System Voice (Auto)", comment: "Built-in TTS auto-by-language option")
+         }
+@@ -496,7 +500,11 @@
+ 
+     /// Resolve the voice OUTPUT (TTS) provider; offline System fallback.
+     static func outputProvider() -> any VoiceOutputCapable {
+-        provider(for: resolvedOutputEntry(), capable: { $0.supportsVoiceOutput }) ?? SystemVoiceProvider.shared
++        if MicrosoftEdgeVoiceCatalog.selectedVoiceId(
++            VoiceSelectionStore.shared.outputEntryId) != nil {
++            return MicrosoftEdgeVoiceProvider.shared
++        }
++        return provider(for: resolvedOutputEntry(), capable: { $0.supportsVoiceOutput }) ?? SystemVoiceProvider.shared
+     }
+ 
+     // MARK: - Resolution
+--- a/iOS/Providers/Voice/VoiceOutputPlayer.swift
++++ b/iOS/Providers/Voice/VoiceOutputPlayer.swift
+@@ -356,7 +356,20 @@
+         // SystemVoiceProvider.synthesize() returns a valid WAV, so a System candidate
+         // plays through the same AVAudioPlayer path as any cloud model, which makes
+         // mixed groups (e.g. [Doubao, System]) fail over cloud→System correctly.
+-        var candidates: [Candidate] =
++        var candidates: [Candidate] = []
++        if let msVoice = MicrosoftEdgeVoiceCatalog.selectedVoiceId(
++            VoiceSelectionStore.shared.outputEntryId) {
++            candidates.append(Candidate(
++                key: VoiceSelectionStore.shared.outputEntryId ?? msVoice,
++                modelId: msVoice,
++                label: MicrosoftEdgeVoiceCatalog.displayName(
++                    forEntryId: VoiceSelectionStore.shared.outputEntryId) ?? msVoice,
++                provider: MicrosoftEdgeVoiceProvider.shared))
++            candidates.append(Candidate(
++                key: SystemVoiceProvider.builtinProviderId, modelId: nil,
++                label: "System", provider: SystemVoiceProvider.shared))
++        }
++        candidates +=
+             VoiceProviderResolver.resolvedOutputCandidates().compactMap { entry in
+                 guard let p = VoiceProviderResolver.outputProvider(for: entry) else { return nil }
+                 return Candidate(key: entry.id, modelId: entry.model.id,

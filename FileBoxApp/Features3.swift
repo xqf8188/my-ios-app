@@ -400,11 +400,6 @@ struct GuideView: View {
                 } label: {
                     Label("WebDAV", systemImage: "server.rack")
                 }
-                NavigationLink {
-                    ICloudView()
-                } label: {
-                    Label("iCloud 云盘", systemImage: "icloud")
-                }
             }
         }
         .listStyle(.plain)
