@@ -294,8 +294,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.weikanshijie.filebox
-        MARKETING_VERSION: "1.0.16"
-        CURRENT_PROJECT_VERSION: "58"
+        MARKETING_VERSION: "1.0.17"
+        CURRENT_PROJECT_VERSION: "59"
         SWIFT_VERSION: "5.0"
         OTHER_SWIFT_FLAGS: "$(inherited) -Xfrontend -solver-expression-time-threshold=120000"
         SWIFT_OBJC_INTERFACE_HEADER_NAME: Minis-Swift.h
@@ -338,8 +338,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.weikanshijie.filebox.ShareExtension
-        MARKETING_VERSION: "1.0.16"
-        CURRENT_PROJECT_VERSION: "58"
+        MARKETING_VERSION: "1.0.17"
+        CURRENT_PROJECT_VERSION: "59"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_FILE: NanoMuseEmbedded/iOS/ShareExtension/Info.plist
@@ -361,8 +361,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.weikanshijie.filebox.FileProvider
-        MARKETING_VERSION: "1.0.16"
-        CURRENT_PROJECT_VERSION: "58"
+        MARKETING_VERSION: "1.0.17"
+        CURRENT_PROJECT_VERSION: "59"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_FILE: NanoMuseEmbedded/iOS/FileProvider/Info.plist
@@ -385,8 +385,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.weikanshijie.filebox.AgentWidget
-        MARKETING_VERSION: "1.0.16"
-        CURRENT_PROJECT_VERSION: "58"
+        MARKETING_VERSION: "1.0.17"
+        CURRENT_PROJECT_VERSION: "59"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_FILE: NanoMuseEmbedded/iOS/AgentWidget/Info.plist
