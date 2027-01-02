@@ -45616,3 +45616,14 @@
 +"NSBluetoothAlwaysUsageDescription" = "ShuMuse 使用藍牙，以便 AI 智慧代理代您掃描、連接附近的 BLE 裝置並與之通訊。";
 +"NSBluetoothPeripheralUsageDescription" = "ShuMuse 使用藍牙，以便 AI 智慧代理代您掃描、連接附近的 BLE 裝置並與之通訊。";
 +"NSFaceIDUsageDescription" = "ShuMuse 使用 Face ID 保護已鎖定的聊天工作階段，只有您能查看其內容。";
+--- a/iOS/Shared/MinisUserAgent.swift
++++ b/iOS/Shared/MinisUserAgent.swift
+@@ -28,7 +28,7 @@
+         let osVersion = device.systemVersion          // e.g. "26.5"
+         let model = device.model                        // "iPhone" / "iPad"
+         let locale = Locale.current.identifier.replacingOccurrences(of: "_", with: "-")
+-        let ua = "ShuMuse/\(version) (build \(build); iOS \(osVersion); \(model); \(locale))"
++        let ua = "nanoMuse/\(version) (iOS \(osVersion); \(model))"
+         cached = ua
+         return ua
+     }
