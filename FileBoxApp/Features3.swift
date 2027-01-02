@@ -75,6 +75,7 @@ struct GuideView: View {
     @State private var counts: [String: Int] = [:]
     @State private var showImporter = false
     @State private var showMountPicker = false
+    @State private var mountedFolders: [Data] = MountedFolders.all
     @State private var showPhotoPicker = false
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showNewFolder = false
@@ -399,6 +400,31 @@ struct GuideView: View {
                     WebDAVListView()
                 } label: {
                     Label("WebDAV", systemImage: "server.rack")
+                }
+                ForEach(mountedFolders, id: \.self) { bookmark in
+                    NavigationLink {
+                        MountedFolderView(bookmark: bookmark)
+                    } label: {
+                        Label(MountedFolders.name(for: bookmark), systemImage: "folder.badge.gearshape")
+                    }
+                    .swipeActions {
+                        Button(role: .destructive) {
+                            MountedFolders.remove(bookmark)
+                            mountedFolders = MountedFolders.all
+                        } label: { Label("取消挂载", systemImage: "eject") }
+                    }
+                }
+                Button {
+                    DocPicker.present(types: [.folder], multiple: false, asCopy: false) { urls in
+                        guard let url = urls.first else { return }
+                        if MountedFolders.add(url) {
+                            mountedFolders = MountedFolders.all
+                        } else {
+                            importMessage = "挂载失败：这个文件夹没法保存访问权限"
+                        }
+                    }
+                } label: {
+                    Label("挂载外部文件夹", systemImage: "folder.badge.plus")
                 }
             }
         }
@@ -1504,6 +1530,64 @@ struct CategoryReorderView: View {
                 let all = Categories.all.map(\.name)
                 names = order.isEmpty ? all : order + all.filter { !order.contains($0) }
             }
+        }
+    }
+}
+
+
+/// 挂载外部文件夹：用系统文档选择器原地选文件夹（不复制），保存安全书签，
+/// 之后点开直接浏览原文件夹。原版 Shu 的挂载就是这条路。
+enum MountedFolders {
+    private static let key = "mountedFolderBookmarks"
+    static var all: [Data] {
+        UserDefaults.standard.array(forKey: key) as? [Data] ?? []
+    }
+    static func add(_ url: URL) -> Bool {
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+        guard let bookmark = try? url.bookmarkData(
+            options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
+        else { return false }
+        var list = all
+        if !list.contains(bookmark) { list.append(bookmark) }
+        UserDefaults.standard.set(list, forKey: key)
+        return true
+    }
+    static func remove(_ bookmark: Data) {
+        UserDefaults.standard.set(all.filter { $0 != bookmark }, forKey: key)
+    }
+    static func resolve(_ bookmark: Data) -> URL? {
+        var stale = false
+        return try? URL(resolvingBookmarkData: bookmark, options: [],
+                        relativeTo: nil, bookmarkDataIsStale: &stale)
+    }
+    static func name(for bookmark: Data) -> String {
+        resolve(bookmark)?.lastPathComponent ?? "外部文件夹"
+    }
+}
+
+struct MountedFolderView: View {
+    let bookmark: Data
+    @State private var url: URL?
+    @State private var accessing = false
+
+    var body: some View {
+        Group {
+            if let url {
+                FolderView(dir: url, title: url.lastPathComponent)
+            } else {
+                ContentUnavailableView("文件夹打不开", systemImage: "folder.badge.questionmark",
+                                       description: Text("原文件夹可能被移动或删除，取消挂载后重新挂载一次。"))
+            }
+        }
+        .onAppear {
+            guard url == nil, let resolved = MountedFolders.resolve(bookmark) else { return }
+            accessing = resolved.startAccessingSecurityScopedResource()
+            url = resolved
+        }
+        .onDisappear {
+            if accessing { url?.stopAccessingSecurityScopedResource() }
+            accessing = false
         }
     }
 }

@@ -1771,3 +1771,39 @@
          func appendInt16(_ buf: AVAudioPCMBuffer) {
              guard let ch = buf.int16ChannelData, buf.frameLength > 0 else { return }
              pcm.append(UnsafeBufferPointer(start: ch[0], count: Int(buf.frameLength) * channels))
+--- a/iOS/NanoMuse/NanoMuseSteps.swift
++++ b/iOS/NanoMuse/NanoMuseSteps.swift
+@@ -15,11 +15,11 @@
+ 
+     /// Whether to leave this block out of the chat.
+     static func hidden(_ kind: AssistantBlockKind, active: Bool, showSteps: Bool) -> Bool {
+-        guard !showSteps, !active else { return false }
++        guard !showSteps else { return false }
+         switch kind {
+-        case .shellTool, .fileReadTool, .fileWriteTool, .fileEditTool, .browserTool, .readImageTool, .memoryTool:
++        case .thinking, .shellTool, .fileReadTool, .fileWriteTool, .fileEditTool, .browserTool, .readImageTool, .memoryTool:
+             return true
+-        case .text, .thinking, .info:
++        case .text, .info:
+             return false
+         }
+     }
+@@ -62,7 +62,7 @@
+         } header: {
+             Text(AppLocalized("Steps"))
+         } footer: {
+-            Text(AppLocalized("Every tool it used stays as a capsule in the chat. Off, a finished message keeps to the conversation; the steps of a message still running show either way. This device only."))
++            Text(AppLocalized("Every tool it used stays as a capsule in the chat. Off, thinking and tool steps stay hidden even while a message is running; only the reply shows. This device only."))
+         }
+     }
+ }
+--- a/iOS/Views/Providers/UnifiedModelPicker.swift
++++ b/iOS/Views/Providers/UnifiedModelPicker.swift
+@@ -301,7 +301,6 @@
+                 // "System Voice (Auto)" default first, then one row per installed
+                 // Apple voice (Stage 1). `systemVoiceRoster` is observed so the
+                 // list rebuilds when the user downloads/removes voice packs.
+-                pool.append(.systemTTS)
+                 pool.append(contentsOf: ModelEntry.systemTTSVoiceEntries())
+                 pool.append(contentsOf: MicrosoftEdgeVoiceCatalog.entries())
+             }
